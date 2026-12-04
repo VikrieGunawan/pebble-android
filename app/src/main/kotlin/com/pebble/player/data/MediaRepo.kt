@@ -121,7 +121,19 @@ class MediaRepo(private val c: Context) {
     fun thumb(v: Video): Bitmap? {
         val f = coverFile(v.id)
         if (f.exists()) android.graphics.BitmapFactory.decodeFile(f.path)?.let { return it }
+        frameAt33(v)?.let { return it }
         return try { c.contentResolver.loadThumbnail(v.uri, Size(480, 270), null) } catch (e: Exception) { null }
+    }
+
+    /** The picture a third of the way into the video (a better preview than the first frame, which is often black). */
+    private fun frameAt33(v: Video): Bitmap? {
+        val r = android.media.MediaMetadataRetriever()
+        return try {
+            r.setDataSource(c, v.uri)
+            val ms = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: v.dur
+            val f = r.getFrameAtTime(ms * 1000L * 33 / 100, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return null
+            if (f.width > 480) Bitmap.createScaledBitmap(f, 480, (f.height * 480f / f.width).toInt().coerceAtLeast(1), true) else f
+        } catch (_: Exception) { null } finally { try { r.release() } catch (_: Exception) { } }
     }
 
     /** A video opened from outside the app (Intent.ACTION_VIEW). */
