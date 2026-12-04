@@ -21,6 +21,10 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.layout.asPaddingValues
@@ -713,7 +717,15 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
         }
 
         // any action on the video (press and hold, double tap, swipe) hides the controls until it is done
-        val busy = boosting || dragging || hud != null || seekFlash.isNotEmpty() || pfA.value > 0f
+        // the video ended, auto-next is off and another video is queued: offer to play it in 10 seconds
+        var upDismissed by remember(video.id) { mutableStateOf(false) }
+        LaunchedEffect(ended) { if (!ended) upDismissed = false }
+        val upTarget = remember(video.id, ended, autoNext, repMode) { if (ended && !autoNext && repMode == 0) pickNext() else null }
+        val showUp = upTarget != null && !upDismissed && !inPip
+        val busy = boosting || dragging || hud != null || seekFlash.isNotEmpty() || pfA.value > 0f || showUp
+        PAnim(showUp, Modifier.fillMaxSize(), enter = fadeIn() + scaleIn(initialScale = 0.92f), exit = fadeOut() + scaleOut(targetScale = 0.92f)) {
+            upTarget?.let { UpNext(it, onPlay = { go(it) }, onCancel = { upDismissed = true }) }
+        }
         PAnim(show && ready && !busy, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
             val padEnd = endPad.coerceAtLeast(0.dp)
             val corner by animateDpAsState(if (isPlaying) 20.dp else 30.dp, label = "playCorner")
@@ -1247,6 +1259,50 @@ private fun QRow(q: Video, n: Int, next: Boolean, prefs: Prefs, dim: Boolean, on
                 if (next) Text("NEXT", color = cs.onPrimary, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.clip(RoundedCornerShape(50)).background(cs.primary).padding(horizontal = 7.dp, vertical = 2.dp))
                 Text(fmtSize(q.size), color = pFg2, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
+        }
+    }
+}
+
+/** "Up next": counts down 10 seconds, then plays the next video. Cancel goes back to the normal controls. */
+@Composable
+private fun UpNext(v: Video, onPlay: () -> Unit, onCancel: () -> Unit) {
+    val p = remember { Animatable(0f) }
+    val playNow by rememberUpdatedState(onPlay)
+    LaunchedEffect(v.id) { p.animateTo(1f, tween(10_000, easing = LinearEasing)); playNow() }
+    val secs = kotlin.math.ceil((1f - p.value) * 10f).toInt().coerceIn(1, 10)
+    val th = rememberThumb(v)
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(Color(0xD9000000)).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { },
+        contentAlignment = Alignment.Center,
+    ) {
+        val wide = maxWidth > maxHeight
+        val align = if (wide) TextAlign.Start else TextAlign.Center
+        val thumb: @Composable () -> Unit = {
+            Box(Modifier.width(if (wide) 230.dp else 280.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(22.dp)).background(Color(0xFF1E1E1E))) {
+                if (th != null) Image(th, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                Box(Modifier.fillMaxSize().background(Color(0x66000000)))
+                Box(Modifier.align(Alignment.Center).size(68.dp), contentAlignment = Alignment.Center) {
+                    androidx.compose.material3.CircularProgressIndicator(progress = { 1f - p.value }, modifier = Modifier.fillMaxSize(), color = Color.White, trackColor = Color(0x40FFFFFF), strokeWidth = 5.dp)
+                    Text("$secs", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                }
+            }
+        }
+        val info: @Composable () -> Unit = {
+            Text(t("Up next").uppercase(), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary, letterSpacing = 1.sp, textAlign = align)
+            Text(v.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = align)
+            Text(t("Playing in {0}s", secs), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f), textAlign = align)
+            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                androidx.compose.material3.OutlinedButton(onClick = onCancel) { Text(t("Cancel")) }
+                androidx.compose.material3.Button(onClick = onPlay) { Text(t("Play now")) }
+            }
+        }
+        if (wide) Row(Modifier.padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
+            thumb()
+            Column(Modifier.widthIn(max = 300.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { info() }
+        } else Column(Modifier.padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            thumb()
+            Spacer(Modifier.height(4.dp))
+            info()
         }
     }
 }

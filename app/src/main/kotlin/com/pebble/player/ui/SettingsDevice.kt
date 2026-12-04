@@ -7,6 +7,7 @@ import android.os.Handler
 import android.database.ContentObserver
 import android.content.BroadcastReceiver
 import android.Manifest
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
@@ -217,8 +218,13 @@ fun DevicePage() {
             }
         } else {
             val adapter = remember { (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter }
-            var name by remember { mutableStateOf(try { adapter?.name ?: "" } catch (_: SecurityException) { "" }) }
+            fun readName() = try { adapter?.name ?: "" } catch (_: SecurityException) { "" }
+            fun readOn() = try { adapter?.isEnabled == true } catch (_: SecurityException) { false }
+            var name by remember { mutableStateOf(readName()) }
+            var btOn by remember { mutableStateOf(readOn()) }
             var msg by remember { mutableStateOf("") }
+            var failed by remember { mutableStateOf(false) }
+            val enableBt = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { btOn = readOn(); if (btOn && name.isBlank()) name = readName() }
             PlayCard {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Badge("bluetooth", true)
@@ -228,9 +234,19 @@ fun DevicePage() {
                     }
                 }
                 OutlinedTextField(name, { name = it }, label = { Text(t("Bluetooth name")) }, singleLine = true, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth(), enabled = adapter != null)
+                if (adapter != null && !btOn) ActionBtn("bluetooth", t("Turn on Bluetooth"), true) { enableBt.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) }
                 ActionBtn("check", t("Apply name"), adapter != null && name.isNotBlank()) {
-                    msg = try { if (adapter?.setName(name.trim()) == true) t("Name updated") else t("Couldn't change the name") } catch (_: SecurityException) { t("Permission denied") }
+                    btOn = readOn()
+                    failed = false
+                    msg = when {
+                        !btOn -> { failed = true; t("Turn on Bluetooth first.") }
+                        else -> try {
+                            if (adapter?.setName(name.trim()) == true) t("Name updated") else { failed = true; t("Couldn't change the name") }
+                        } catch (_: SecurityException) { failed = true; t("Permission denied") }
+                    }
                 }
+                // some phones refuse apps to rename the phone: let the person do it in the system settings
+                if (failed && btOn) ActionBtn("tune", t("Open Bluetooth settings"), true) { ctx.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
                 if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             }
             val bt = remember(btOk, vol) { am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { isBt(it) } }
