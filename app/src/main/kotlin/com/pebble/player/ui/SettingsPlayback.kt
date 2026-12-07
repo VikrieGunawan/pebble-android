@@ -61,7 +61,7 @@ fun PlaybackPage(prefs: Prefs, store: Store) {
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PlayStat("forward_10", "${SKIPS[skipI]}s", t("Skip step"), Modifier.weight(1f))
+            PlayStat("skip_f:${SKIPS[skipI]}", "${SKIPS[skipI]}s", t("Skip step"), Modifier.weight(1f))
             PlayStat("speed", SPEED_LABELS[speedI], t("Speed"), Modifier.weight(1f))
             PlayStat("aspect_ratio", fits.getOrElse(prefs.fit) { t("Fit") }, t("Video fit"), Modifier.weight(1f))
         }
@@ -77,7 +77,7 @@ fun PlaybackPage(prefs: Prefs, store: Store) {
         ToggleCard("music_note", t("Keep playing when screen is off"), t("The video keeps playing after the screen turns off. If off, it pauses."), prefs.bgPlay) { put(K.bgPlay, it) }
 
         SectionLabel("tune", t("Controls"))
-        ChoiceCard("forward_10", t("Skip step"), t("How far the skip buttons and double-tap jump."), SKIPS.map { "${it}s" }, skipI) { put(K.skip, SKIPS[it]) }
+        ChoiceCard("skip_f:${SKIPS[skipI]}", t("Skip step"), t("How far the skip buttons and double-tap jump."), SKIPS.map { "${it}s" }, skipI) { put(K.skip, SKIPS[it]) }
         ChoiceCard("speed", t("Default speed"), t("The speed every video starts at."), SPEED_LABELS, speedI) { put(K.speed, SPEEDS[it]) }
         ChoiceCard("speed", t("Hold to speed up"), t("Press and hold the video to play faster. Let go to go back."), HOLD_LABELS, HOLDS.indexOf(prefs.holdSpeed).let { if (it < 0) 1 else it }) { put(K.holdSpeed, HOLDS[it]) }
         ChoiceCard("aspect_ratio", t("Video fit"), t("How the picture fills the screen."), fits, prefs.fit) { put(K.fit, it) }

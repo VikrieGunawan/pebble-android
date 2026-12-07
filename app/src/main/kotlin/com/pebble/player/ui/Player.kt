@@ -64,6 +64,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -674,7 +675,7 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
                 Modifier.clip(RoundedCornerShape(28.dp)).background(Color(0x99000000)).padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(if (seekFlash[0] == 'r') "replay_10" else "forward_10", null, Modifier.size(30.dp), tint = Color.White)
+                Icon(if (seekFlash[0] == 'r') "skip_b:${curPrefs.skip}" else "skip_f:${curPrefs.skip}", null, Modifier.size(30.dp), tint = Color.White)
                 Text(seekFlash.drop(1), color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
         }
@@ -754,7 +755,7 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
                 // transport
                 Row(Modifier.align(Alignment.Center).padding(end = padEnd), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     PBtn("skip_previous", t("Previous"), 36.dp, enabled = prev != null, bg = glass, onClick = { go(prev) })
-                    PBtn("replay_10", t("Back"), 44.dp, bg = glass, onClick = { player.seekTo((player.currentPosition - curPrefs.skip * 1000L).coerceAtLeast(0)); tick++ })
+                    PBtn("skip_b:${curPrefs.skip}", t("Back"), 44.dp, bg = glass, onClick = { player.seekTo((player.currentPosition - curPrefs.skip * 1000L).coerceAtLeast(0)); tick++ })
                     // repeat off and nothing left to play: the play button becomes replay
                     val replay = ended && repMode == 0 && (!autoNext || (if (shuffle) queue.size > 1 else next == null))
                     Box(
@@ -762,7 +763,7 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
                             .clickable { if (replay) { player.seekTo(0); player.play() } else if (player.isPlaying) player.pause() else player.play(); tick++ },
                         contentAlignment = Alignment.Center,
                     ) { Icon(if (replay) "restart_alt" else if (isPlaying) "pause" else "play_arrow", if (replay) t("Replay") else t("Play or pause"), Modifier.size(32.dp), tint = cs.onPrimary) }
-                    PBtn("forward_10", t("Forward"), 44.dp, bg = glass, onClick = { player.seekTo((player.currentPosition + curPrefs.skip * 1000L).coerceAtMost(player.duration.coerceAtLeast(0))); tick++ })
+                    PBtn("skip_f:${curPrefs.skip}", t("Forward"), 44.dp, bg = glass, onClick = { player.seekTo((player.currentPosition + curPrefs.skip * 1000L).coerceAtMost(player.duration.coerceAtLeast(0))); tick++ })
                     PBtn("skip_next", t("Next"), 36.dp, enabled = pickNext() != null, bg = glass, onClick = { go(pickNext()) })
                 }
 
@@ -1272,36 +1273,38 @@ private fun UpNext(v: Video, onPlay: () -> Unit, onCancel: () -> Unit) {
     val secs = kotlin.math.ceil((1f - p.value) * 10f).toInt().coerceIn(1, 10)
     val th = rememberThumb(v)
     BoxWithConstraints(
-        Modifier.fillMaxSize().background(Color(0xD9000000)).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { },
+        Modifier.fillMaxSize().background(Color.Black).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
+            .windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 28.dp, vertical = 20.dp),
         contentAlignment = Alignment.Center,
     ) {
         val wide = maxWidth > maxHeight
         val align = if (wide) TextAlign.Start else TextAlign.Center
-        val thumb: @Composable () -> Unit = {
-            Box(Modifier.width(if (wide) 230.dp else 280.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(22.dp)).background(Color(0xFF1E1E1E))) {
+        val thumb: @Composable (Modifier) -> Unit = { m ->
+            Box(m.clip(RoundedCornerShape(28.dp)).background(Color(0xFF1E1E1E))) {
                 if (th != null) Image(th, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                Box(Modifier.fillMaxSize().background(Color(0x66000000)))
-                Box(Modifier.align(Alignment.Center).size(68.dp), contentAlignment = Alignment.Center) {
-                    androidx.compose.material3.CircularProgressIndicator(progress = { 1f - p.value }, modifier = Modifier.fillMaxSize(), color = Color.White, trackColor = Color(0x40FFFFFF), strokeWidth = 5.dp)
-                    Text("$secs", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                Box(Modifier.fillMaxSize().background(Color(0x73000000)))
+                Box(Modifier.align(Alignment.Center).size(if (wide) 96.dp else 120.dp), contentAlignment = Alignment.Center) {
+                    androidx.compose.material3.CircularProgressIndicator(progress = { 1f - p.value }, modifier = Modifier.fillMaxSize(), color = Color.White, trackColor = Color(0x40FFFFFF), strokeWidth = 8.dp)
+                    Text("$secs", fontSize = if (wide) 38.sp else 48.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
                 }
             }
         }
         val info: @Composable () -> Unit = {
-            Text(t("Up next").uppercase(), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary, letterSpacing = 1.sp, textAlign = align)
-            Text(v.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = align)
-            Text(t("Playing in {0}s", secs), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f), textAlign = align)
-            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                androidx.compose.material3.OutlinedButton(onClick = onCancel) { Text(t("Cancel")) }
-                androidx.compose.material3.Button(onClick = onPlay) { Text(t("Play now")) }
+            Text(t("Up next").uppercase(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary, letterSpacing = 2.sp, textAlign = align)
+            Text(v.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = align)
+            Text(t("Playing in {0}s", secs), style = MaterialTheme.typography.titleMedium, color = Color.White.copy(alpha = 0.7f), textAlign = align)
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                androidx.compose.material3.OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f).height(56.dp)) { Text(t("Cancel"), fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+                androidx.compose.material3.Button(onClick = onPlay, modifier = Modifier.weight(1f).height(56.dp)) { Text(t("Play now"), fontSize = 16.sp, fontWeight = FontWeight.Bold) }
             }
         }
-        if (wide) Row(Modifier.padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-            thumb()
-            Column(Modifier.widthIn(max = 300.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { info() }
-        } else Column(Modifier.padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            thumb()
-            Spacer(Modifier.height(4.dp))
+        if (wide) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
+            thumb(Modifier.weight(1.15f).aspectRatio(16f / 9f))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.Start) { info() }
+        } else Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)) {
+            thumb(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+            Spacer(Modifier.height(6.dp))
             info()
         }
     }

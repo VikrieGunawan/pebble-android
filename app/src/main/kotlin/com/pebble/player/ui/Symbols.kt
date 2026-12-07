@@ -3,6 +3,7 @@ package com.pebble.player.ui
 import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.material3.LocalContentColor
@@ -158,6 +159,7 @@ private val CP = mapOf(
 
 @Composable
 fun Icon(name: String, contentDescription: String?, modifier: Modifier = Modifier, tint: Color = LocalContentColor.current, fill: Boolean = true) {
+    if (name.startsWith("skip_b:") || name.startsWith("skip_f:")) { SkipGlyph(name[5] == 'f', name.substring(7).toIntOrNull() ?: 10, contentDescription, modifier, tint); return }
     if (name.startsWith("cols_")) { ColsGlyph(name.removePrefix("cols_").toIntOrNull() ?: 2, contentDescription, modifier, tint); return }
     val glyph = remember(name) { CP[name]?.let { String(Character.toChars(it)) } ?: "" }
     BoxWithConstraints(modifier.semantics { if (contentDescription != null) this.contentDescription = contentDescription }) {
@@ -228,6 +230,56 @@ private fun ColsGlyph(n: Int, desc: String?, modifier: Modifier, tint: Color) {
             val o = size.width * 0.08f
             for (i in 0 until n) for (j in 0 until n)
                 drawRoundRect(tint, androidx.compose.ui.geometry.Offset(o + j * (cell + gap), o + i * (cell + gap)), androidx.compose.ui.geometry.Size(cell, cell), r)
+        }
+    }
+}
+
+/** Circular skip arrow with the step in seconds drawn in the middle (back = counter-clockwise, forward = clockwise). */
+@Composable
+private fun SkipGlyph(forward: Boolean, secs: Int, desc: String?, modifier: Modifier, tint: Color) {
+    BoxWithConstraints(modifier.semantics { if (desc != null) this.contentDescription = desc }) {
+        val side = if (constraints.minWidth == constraints.maxWidth && constraints.maxWidth > 0) maxWidth else 24.dp
+        val sp = with(LocalDensity.current) { side.toSp() }
+        Box(Modifier.size(side), contentAlignment = Alignment.Center) {
+            androidx.compose.foundation.Canvas(Modifier.size(side)) {
+                val w = size.width
+                val r = w * 0.37f
+                val c = androidx.compose.ui.geometry.Offset(w / 2f, w * 0.54f)
+                val stroke = w * 0.085f
+                val sweep = if (forward) 290f else -290f
+                val start = if (forward) -30f else -150f
+                drawArc(
+                    tint, start, sweep, false,
+                    topLeft = androidx.compose.ui.geometry.Offset(c.x - r, c.y - r),
+                    size = androidx.compose.ui.geometry.Size(r * 2, r * 2),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Butt),
+                )
+                val a = Math.toRadians((start + sweep).toDouble())
+                val ex = c.x + r * kotlin.math.cos(a).toFloat()
+                val ey = c.y + r * kotlin.math.sin(a).toFloat()
+                val dir = if (forward) 1f else -1f
+                val tx = -kotlin.math.sin(a).toFloat() * dir
+                val ty = kotlin.math.cos(a).toFloat() * dir
+                val nx = kotlin.math.cos(a).toFloat()
+                val ny = kotlin.math.sin(a).toFloat()
+                val h = w * 0.2f
+                val p = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(ex + tx * h, ey + ty * h)
+                    lineTo(ex + nx * h * 0.85f, ey + ny * h * 0.85f)
+                    lineTo(ex - nx * h * 0.85f, ey - ny * h * 0.85f)
+                    close()
+                }
+                drawPath(p, tint)
+            }
+            Text(
+                secs.toString(), color = tint, maxLines = 1, softWrap = false, textAlign = TextAlign.Center,
+                style = TextStyle(
+                    fontSize = sp * (if (secs >= 100) 0.30f else 0.36f), lineHeight = sp * 0.4f,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
+                    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
+                ),
+                modifier = Modifier.padding(top = side * 0.06f),
+            )
         }
     }
 }

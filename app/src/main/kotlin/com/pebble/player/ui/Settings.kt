@@ -88,7 +88,7 @@ private val HITS get() = listOf(
     Hit("playback", "play_circle", t("Autoplay"), t("Start as soon as a video opens")),
     Hit("playback", "history", t("Resume where you stopped"), t("Continue from your last position")),
     Hit("playback", "smartphone", t("Keep screen on"), t("The screen stays awake while a video plays")),
-    Hit("playback", "forward_10", t("Skip step"), t("How far the skip buttons and double-tap jump")),
+    Hit("playback", "skip_f:10", t("Skip step"), t("How far the skip buttons and double-tap jump")),
     Hit("playback", "speed", t("Default speed"), t("The speed every video starts at")),
     Hit("playback", "speed", t("Hold to speed up"), t("Press and hold the video to play faster")),
     Hit("playback", "aspect_ratio", t("Video fit"), t("How the picture fills the screen")),
@@ -161,7 +161,7 @@ fun SettingsScreen(prefs: Prefs, store: Store, all: List<Video>, onRescan: () ->
         }
         if (p == null) {
             val shown = cats.filter { query.isBlank() || it.title.contains(query, true) || it.sub.contains(query, true) }
-            val hits = if (query.isBlank()) emptyList() else HITS.filter { it.title.contains(query, true) || it.sub.contains(query, true) }
+            val hits = if (query.isBlank()) emptyList() else HITS.filter { it.title.contains(query, true) || it.sub.contains(query, true) }.map { if (it.icon.startsWith("skip_f:")) it.copy(icon = "skip_f:${prefs.skip}") else it }
             if (shown.isEmpty() && hits.isEmpty()) EmptyCard("info", t("No results"), t("Try another word."))
             shown.chunked(2).forEach { r ->
                 Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

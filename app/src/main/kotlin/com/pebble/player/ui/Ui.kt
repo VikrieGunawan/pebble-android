@@ -336,14 +336,15 @@ fun LocationBar(path: String?, trail: String?, onPath: (String?) -> Unit) {
     val settled = remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { withFrameNanos { }; settled.value = true }
     LaunchedEffect(path, segs) {
-        if (settled.value) repeat(14) {
+        val snap = !settled.value
+        repeat(14) {
             delay(45)
             val c = coords[if (cur.isEmpty()) "lib" else "s${cur.lastIndex}"]
             val r = coords["row"]
             if (c != null && r != null && c.isAttached && r.isAttached) {
                 val x = c.positionInRoot().x - r.positionInRoot().x + scroll.value
                 val goal = (x + c.size.width / 2f - r.size.width / 2f).toInt().coerceIn(0, scroll.maxValue)
-                if (kotlin.math.abs(goal - scroll.value) > 2) scroll.animateScrollTo(goal)
+                if (kotlin.math.abs(goal - scroll.value) > 2) { if (snap) scroll.scrollTo(goal) else scroll.animateScrollTo(goal) }
             }
         }
     }
