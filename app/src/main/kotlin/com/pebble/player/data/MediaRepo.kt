@@ -121,8 +121,11 @@ class MediaRepo(private val c: Context) {
     fun thumb(v: Video): Bitmap? {
         val f = coverFile(v.id)
         if (f.exists()) android.graphics.BitmapFactory.decodeFile(f.path)?.let { return it }
-        fromFile(v)?.let { return it }
-        return try { c.contentResolver.loadThumbnail(v.uri, Size(480, 270), null) } catch (e: Exception) { null }
+        val d = java.io.File(c.cacheDir, "thumbs/${v.id}.jpg")
+        if (d.exists()) android.graphics.BitmapFactory.decodeFile(d.path)?.let { return it }
+        val b = fromFile(v) ?: try { c.contentResolver.loadThumbnail(v.uri, Size(480, 270), null) } catch (e: Exception) { null }
+        if (b != null) try { d.parentFile?.mkdirs(); java.io.FileOutputStream(d).use { b.compress(Bitmap.CompressFormat.JPEG, 85, it) } } catch (_: Exception) { d.delete() }
+        return b
     }
 
     /** A cover stored inside the file (e.g. a YouTube download) is used as it is; any other video gets the picture a third of the way in. */
