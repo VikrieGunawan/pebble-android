@@ -121,18 +121,19 @@ class MediaRepo(private val c: Context) {
     fun thumb(v: Video): Bitmap? {
         val f = coverFile(v.id)
         if (f.exists()) android.graphics.BitmapFactory.decodeFile(f.path)?.let { return it }
-        frameAt33(v)?.let { return it }
+        fromFile(v)?.let { return it }
         return try { c.contentResolver.loadThumbnail(v.uri, Size(480, 270), null) } catch (e: Exception) { null }
     }
 
-    /** The picture a third of the way into the video (a better preview than the first frame, which is often black). */
-    private fun frameAt33(v: Video): Bitmap? {
+    /** A cover stored inside the file (e.g. a YouTube download) is used as it is; any other video gets the picture a third of the way in. */
+    private fun fromFile(v: Video): Bitmap? {
+        fun small(b: Bitmap) = if (b.width > 480) Bitmap.createScaledBitmap(b, 480, (b.height * 480f / b.width).toInt().coerceAtLeast(1), true) else b
         val r = android.media.MediaMetadataRetriever()
         return try {
             r.setDataSource(c, v.uri)
+            r.embeddedPicture?.let { d -> android.graphics.BitmapFactory.decodeByteArray(d, 0, d.size)?.let { return small(it) } }
             val ms = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: v.dur
-            val f = r.getFrameAtTime(ms * 1000L * 33 / 100, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return null
-            if (f.width > 480) Bitmap.createScaledBitmap(f, 480, (f.height * 480f / f.width).toInt().coerceAtLeast(1), true) else f
+            r.getFrameAtTime(ms * 1000L * 33 / 100, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { small(it) }
         } catch (_: Exception) { null } finally { try { r.release() } catch (_: Exception) { } }
     }
 

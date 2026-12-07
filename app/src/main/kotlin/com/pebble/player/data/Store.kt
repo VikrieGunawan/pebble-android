@@ -29,6 +29,7 @@ data class Prefs(
     val layout: Int = 0,           // 0 grid, 1 list
     val sort: Int = 1,             // 0 newest, 1 name, 2 longest
     val autoplay: Boolean = true,
+    val autoNext: Boolean = true,  // play the next video when one ends (off: "Up next" countdown)
     val resume: Boolean = true,
     val autoFs: Boolean = true,
     val skip: Int = 10,
@@ -59,6 +60,7 @@ object K {
     val layout = intPreferencesKey("layout")
     val sort = intPreferencesKey("sort")
     val autoplay = booleanPreferencesKey("autoplay")
+    val autoNext = booleanPreferencesKey("autonext")
     val resume = booleanPreferencesKey("resume")
     val autoFs = booleanPreferencesKey("autofs")
     val skip = intPreferencesKey("skip")
@@ -99,6 +101,7 @@ class Store(context: Context) {
             layout = p[K.layout] ?: defLayout,
             sort = p[K.sort] ?: 1,
             autoplay = p[K.autoplay] ?: true,
+            autoNext = p[K.autoNext] ?: true,
             resume = p[K.resume] ?: true,
             autoFs = p[K.autoFs] ?: true,
             skip = p[K.skip] ?: 10,
@@ -167,7 +170,7 @@ class Store(context: Context) {
 
     suspend fun resetSettings() = ds.edit {
         val keys = listOf<Preferences.Key<*>>(
-            K.theme, K.dyn, K.accent, K.layout, K.sort, K.autoplay, K.resume, K.autoFs,
+            K.theme, K.dyn, K.accent, K.layout, K.sort, K.autoplay, K.autoNext, K.resume, K.autoFs,
             K.skip, K.speed, K.fit, K.orient, K.onLost, K.wake, K.autoPip, K.bgPlay, K.amoled, K.gridSize, K.tabAnim, K.holdSpeed,
         )
         keys.forEach { k -> it.remove(k) }
