@@ -272,6 +272,7 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
     val curAuto by rememberUpdatedState(autoNext)
     val curRepeat by rememberUpdatedState(repMode)
     var ended by remember { mutableStateOf(false) }
+    var replayAsk by remember { mutableStateOf(false) }
     val curShuffle by rememberUpdatedState(shuffle)
 
     val player = remember(video.id) {
@@ -718,14 +719,29 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
         }
 
         // any action on the video (press and hold, double tap, swipe) hides the controls until it is done
-        // the video ended, auto-next is off and another video is queued: offer to play it in 10 seconds
+        // the video ended, auto-next is off and another video is queued: offer to play it after the countdown
         var upDismissed by remember(video.id) { mutableStateOf(false) }
         LaunchedEffect(ended) { if (!ended) upDismissed = false }
         val upTarget = remember(video.id, ended, autoNext, repMode) { if (ended && !autoNext && repMode == 0) pickNext() else null }
         val showUp = upTarget != null && !upDismissed && !inPip
         val busy = boosting || dragging || hud != null || seekFlash.isNotEmpty() || pfA.value > 0f || showUp
+        if (replayAsk) androidx.compose.material3.AlertDialog(
+            onDismissRequest = { replayAsk = false },
+            title = { Text(t("Replay"), fontWeight = FontWeight.ExtraBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(t("What do you want to play again?"))
+                    androidx.compose.material3.FilledTonalButton(onClick = { replayAsk = false; player.seekTo(0); player.play(); tick++ }, modifier = Modifier.fillMaxWidth()) { Text(t("Replay this video")) }
+                    androidx.compose.material3.FilledTonalButton(
+                        onClick = { replayAsk = false; queue.firstOrNull()?.let { f -> if (f.id == video.id) { player.seekTo(0); player.play() } else onSelect(f) }; tick++ },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(t("Start from the first video")) }
+                }
+            },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { replayAsk = false }) { Text(t("Cancel")) } },
+        )
         PAnim(showUp, Modifier.fillMaxSize(), enter = fadeIn() + scaleIn(initialScale = 0.92f), exit = fadeOut() + scaleOut(targetScale = 0.92f)) {
-            upTarget?.let { UpNext(it, onPlay = { go(it) }, onCancel = { upDismissed = true }) }
+            upTarget?.let { UpNext(it, prefs.upSecs, onPlay = { go(it) }, onCancel = { upDismissed = true }) }
         }
         PAnim(show && ready && !busy, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
             val padEnd = endPad.coerceAtLeast(0.dp)
@@ -760,7 +776,7 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
                     val replay = ended && repMode == 0 && (!autoNext || (if (shuffle) queue.size > 1 else next == null))
                     Box(
                         Modifier.size(58.dp).clip(RoundedCornerShape(corner.coerceAtLeast(0.dp))).background(cs.primary)
-                            .clickable { if (replay) { player.seekTo(0); player.play() } else if (player.isPlaying) player.pause() else player.play(); tick++ },
+                            .clickable { if (replay) { if (queue.size > 1) replayAsk = true else { player.seekTo(0); player.play() } } else if (player.isPlaying) player.pause() else player.play(); tick++ },
                         contentAlignment = Alignment.Center,
                     ) { Icon(if (replay) "restart_alt" else if (isPlaying) "pause" else "play_arrow", if (replay) t("Replay") else t("Play or pause"), Modifier.size(32.dp), tint = cs.onPrimary) }
                     PBtn("skip_f:${curPrefs.skip}", t("Forward"), 44.dp, bg = glass, onClick = { player.seekTo((player.currentPosition + curPrefs.skip * 1000L).coerceAtMost(player.duration.coerceAtLeast(0))); tick++ })
@@ -1264,13 +1280,13 @@ private fun QRow(q: Video, n: Int, next: Boolean, prefs: Prefs, dim: Boolean, on
     }
 }
 
-/** "Up next": counts down 10 seconds, then plays the next video. Cancel goes back to the normal controls. */
+/** "Up next": counts down (Settings → Playback), then plays the next video. Cancel goes back to the normal controls. */
 @Composable
-private fun UpNext(v: Video, onPlay: () -> Unit, onCancel: () -> Unit) {
+private fun UpNext(v: Video, total: Int, onPlay: () -> Unit, onCancel: () -> Unit) {
     val p = remember { Animatable(0f) }
     val playNow by rememberUpdatedState(onPlay)
-    LaunchedEffect(v.id) { p.animateTo(1f, tween(10_000, easing = LinearEasing)); playNow() }
-    val secs = kotlin.math.ceil((1f - p.value) * 10f).toInt().coerceIn(1, 10)
+    LaunchedEffect(v.id) { p.animateTo(1f, tween(total * 1000, easing = LinearEasing)); playNow() }
+    val secs = kotlin.math.ceil((1f - p.value) * total).toInt().coerceIn(1, total)
     val th = rememberThumb(v)
     BoxWithConstraints(
         Modifier.fillMaxSize().background(Color.Black).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }

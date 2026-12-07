@@ -32,6 +32,7 @@ import com.pebble.player.data.Store
 import kotlinx.coroutines.launch
 
 private val SKIPS = listOf(5, 10, 15, 30)
+private val UPS = listOf(5, 10, 15, 30)
 private val HOLDS = listOf(1.5f, 2f, 2.5f, 3f)
 private val HOLD_LABELS = listOf("1.5x", "2x", "2.5x", "3x")
 private val SPEED_LABELS = listOf("0.5x", "1x", "1.25x", "1.5x", "2x")
@@ -69,6 +70,7 @@ fun PlaybackPage(prefs: Prefs, store: Store) {
         SectionLabel("play_arrow", t("Starting a video"))
         ToggleCard("play_circle", t("Autoplay"), t("Start as soon as a video opens."), prefs.autoplay) { put(K.autoplay, it) }
         ToggleCard("skip_next", t("Auto next"), t("Play the next video when one ends. Off: an \"Up next\" countdown appears instead."), prefs.autoNext) { put(K.autoNext, it) }
+        ChoiceCard("timer", t("Up next timer"), t("How long the Up next countdown lasts before the next video plays."), UPS.map { "${it}s" }, UPS.indexOf(prefs.upSecs).let { if (it < 0) 1 else it }) { put(K.upSecs, UPS[it]) }
         ToggleCard("history", t("Resume where you stopped"), t("Continue from your last position."), prefs.resume) { put(K.resume, it) }
         ToggleCard("smartphone", t("Keep screen on"), t("The screen stays awake while a video plays."), prefs.wake) { put(K.wake, it) }
 
