@@ -5,6 +5,9 @@ package com.pebble.player.ui
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.Layout
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.ui.platform.LocalConfiguration
@@ -41,8 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -330,12 +331,21 @@ fun LocationBar(path: String?, trail: String?, onPath: (String?) -> Unit) {
     val upA by animateFloatAsState(if (cur.isNotEmpty()) 1f else 0.35f, label = "up")
     val scroll = rememberScrollState(Int.MAX_VALUE) // opens already scrolled to the end: no slide when the page is rebuilt
     // Follow the active crumb: keep it in view while crumbs animate in/out, on every folder change.
-    val active = remember { BringIntoViewRequester() }
+    val coords = remember { HashMap<String, LayoutCoordinates>() }
     // Folder rows are rebuilt every time they scroll back into view: only animate real folder changes, not that rebuild.
     val settled = remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { withFrameNanos { }; settled.value = true }
     LaunchedEffect(path, segs) {
-        if (settled.value) repeat(14) { delay(45); active.bringIntoView() }
+        if (settled.value) repeat(14) {
+            delay(45)
+            val c = coords[if (cur.isEmpty()) "lib" else "s${cur.lastIndex}"]
+            val r = coords["row"]
+            if (c != null && r != null && c.isAttached && r.isAttached) {
+                val x = c.positionInRoot().x - r.positionInRoot().x + scroll.value
+                val goal = (x + c.size.width / 2f - r.size.width / 2f).toInt().coerceIn(0, scroll.maxValue)
+                if (kotlin.math.abs(goal - scroll.value) > 2) scroll.animateScrollTo(goal)
+            }
+        }
     }
     val shape = RoundedCornerShape(22.dp)
     Row(
@@ -347,8 +357,8 @@ fun LocationBar(path: String?, trail: String?, onPath: (String?) -> Unit) {
                 .clickable(enabled = cur.isNotEmpty()) { onPath(if (cur.size <= 1) null else cur.dropLast(1).joinToString("/") + "/") },
             contentAlignment = Alignment.Center,
         ) { Icon("arrow_upward", t("Up one level"), Modifier.size(22.dp)) }
-        Row(Modifier.weight(1f).horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            Crumb("video_library", t("Library"), cur.isEmpty(), false, if (cur.isEmpty()) Modifier.bringIntoViewRequester(active) else Modifier) { onPath(null) }
+        Row(Modifier.weight(1f).onGloballyPositioned { coords["row"] = it }.horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Crumb("video_library", t("Library"), cur.isEmpty(), false, Modifier.onGloballyPositioned { coords["lib"] = it }) { onPath(null) }
             segs.forEachIndexed { i, name ->
                 val target = segs.take(i + 1).joinToString("/") + "/"
                 key(target) {
@@ -357,7 +367,7 @@ fun LocationBar(path: String?, trail: String?, onPath: (String?) -> Unit) {
                     PAnim(shown, enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon("chevron_right", null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
-                            Crumb("folder", name, i == cur.lastIndex, i >= cur.size, if (i == cur.lastIndex) Modifier.bringIntoViewRequester(active) else Modifier) { onPath(target) }
+                            Crumb("folder", name, i == cur.lastIndex, i >= cur.size, Modifier.onGloballyPositioned { coords["s$i"] = it }) { onPath(target) }
                         }
                     }
                 }

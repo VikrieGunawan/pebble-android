@@ -68,6 +68,7 @@ fun PlaybackPage(prefs: Prefs, store: Store) {
 
         SectionLabel("play_arrow", t("Starting a video"))
         ToggleCard("play_circle", t("Autoplay"), t("Start as soon as a video opens."), prefs.autoplay) { put(K.autoplay, it) }
+        ToggleCard("skip_next", t("Auto next"), t("Play the next video when one ends. Off: an \"Up next\" countdown appears instead."), prefs.autoNext) { put(K.autoNext, it) }
         ToggleCard("history", t("Resume where you stopped"), t("Continue from your last position."), prefs.resume) { put(K.resume, it) }
         ToggleCard("smartphone", t("Keep screen on"), t("The screen stays awake while a video plays."), prefs.wake) { put(K.wake, it) }
 

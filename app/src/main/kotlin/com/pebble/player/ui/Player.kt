@@ -249,7 +249,7 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
     var subName by remember(video.id) { mutableStateOf(if (subUri != null) saved?.optString("name") ?: "" else "") }
     var subs by remember(video.id) { mutableStateOf(saved?.optBoolean("on", true) ?: true) }
 
-    var autoNext by remember { mutableStateOf(true) }
+    var autoNext by remember { mutableStateOf(prefs.autoNext) }
     var shuffle by remember { mutableStateOf(false) }
     var ratio by remember { mutableFloatStateOf(0f) }
     var subSize by remember(video.id) { mutableIntStateOf(saved?.optInt("size", 1) ?: 1) }
