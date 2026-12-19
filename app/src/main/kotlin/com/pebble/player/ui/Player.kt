@@ -126,6 +126,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.isActive
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -366,6 +367,11 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
             if (assScript == null) pebbleToast(ctx, t("Couldn't read this subtitle file"))
         }
     }
+    // .ass tracks inside an MKV are read from the file itself, so they keep every tag (colors, karaoke, animations...)
+    var embAss by remember(video.id) { mutableStateOf<List<AssScript>>(emptyList()) }
+    LaunchedEffect(video.id) { embAss = withContext(Dispatchers.IO) { readMkvAss(ctx, video.uri) { isActive } } }
+    val embIdx = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT && it.length > 0 && isSsa(it.getTrackFormat(0)) }.indexOfFirst { it.isSelected }
+    val embScript = if (subUri == null) embAss.getOrNull(embIdx) else null
     val cueLines = remember(cueList) { cueItems(cueList) }
     val noTime = remember { mutableLongStateOf(0L) }
     // .ass/.ssa (loaded or inside the video) keep their own look; the app's subtitle settings only apply to other formats
@@ -698,7 +704,7 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
             Text("${fmtSpeed(curPrefs.holdSpeed)} speed", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
         }
         val subArea = Modifier.padding(start = sideInset, end = sideInset + endPad.coerceAtLeast(0.dp))
-        val ass = assScript
+        val ass = assScript ?: embScript
         if (subs && ass != null) AssFile(ass, player, vSize, subArea)
         else if (subs && assMode && cueLines.isNotEmpty()) SubLayer(cueLines, vSize, noTime, subArea)
         if (subs && !assMode && cueText.isNotBlank()) {
