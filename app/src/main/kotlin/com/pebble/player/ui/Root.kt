@@ -394,8 +394,8 @@ private fun ProfileDialog(p: Profile, onDismiss: () -> Unit, onSave: (Profile) -
                     if (land) actions()
                 }
                 if (land) Row(Modifier.weight(1f, fill = false).padding(horizontal = 16.dp).padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Column(Modifier.width(250.dp).verticalScroll(rememberScrollState())) { hero(96.dp) }
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { EmojiColorPicker(cur) { cur = it } }
+                    Column(Modifier.width(230.dp).verticalScroll(rememberScrollState())) { hero(72.dp) }
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { EmojiColorPicker(cur, compact = true) { cur = it } }
                 } else {
                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         hero(108.dp)

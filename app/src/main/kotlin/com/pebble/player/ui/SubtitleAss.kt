@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,6 +60,8 @@ internal class SubItem(
     val move: FloatArray? = null, val moveT: LongArray? = null,
     val fixed: Boolean = false,      // placed with \pos: never pushed away by other lines
     val bottomUp: Boolean = true,    // when two lines overlap, push up (bottom/middle) or down (top)
+    val rot: Float = 0f,             // \frz, degrees counter-clockwise
+    val shadow: Float = 0f, val shadowColor: Color = Color(0x80000000),
 )
 
 /** Turns a styled subtitle line (colors, bold, italic, underline...) into Compose text. */
@@ -115,9 +118,16 @@ private fun SubText(i: SubItem, h: Float, density: Density, time: LongState) {
     val style = TextStyle(fontSize = sp, lineHeight = sp * 1.15f, textAlign = i.align)
     val fades = i.fadeIn > 0 || i.fadeOut > 0
     Box(
-        Modifier.graphicsLayer { alpha = if (fades) fadeAlpha(i, time.longValue) else 1f }
+        Modifier.graphicsLayer { alpha = if (fades) fadeAlpha(i, time.longValue) else 1f; rotationZ = -i.rot }
             .then(if (i.box != null) Modifier.background(i.box) else Modifier),
     ) {
+        if (i.shadow > 0f && i.shadowColor.alpha > 0f) {
+            val d = (i.shadow * h).toInt().coerceAtLeast(1)
+            Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(d, d) }) {
+                if (i.outlinePx > 0f) Text(i.build(px, density, false), style = style.copy(color = i.shadowColor, drawStyle = Stroke(width = i.outlinePx * h * 2f, join = StrokeJoin.Round)))
+                Text(i.build(px, density, false), style = style.copy(color = i.shadowColor))
+            }
+        }
         if (i.outlinePx > 0f) Text(i.build(px, density, false), style = style.copy(color = i.outline, drawStyle = Stroke(width = i.outlinePx * h * 2f, join = StrokeJoin.Round)))
         Text(i.build(px, density, true), style = style.copy(color = i.fill))
     }

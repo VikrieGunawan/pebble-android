@@ -313,7 +313,7 @@ private fun AvatarStep(p: Profile, onChange: (Profile) -> Unit) {
     StepTitle(t("Pick your avatar"), t("Choose an emoji and a color."))
     Avatar(p, 112.dp)
     Spacer(Modifier.height(20.dp))
-    EmojiColorPicker(p, onChange)
+    EmojiColorPicker(p, onChange = onChange)
     Spacer(Modifier.height(16.dp))
 }
 

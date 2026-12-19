@@ -161,20 +161,20 @@ fun saveProfilePhoto(ctx: Context, bmp: Bitmap): String {
 }
 
 @Composable
-private fun PickCard(title: String, content: @Composable () -> Unit) {
+private fun PickCard(title: String, compact: Boolean = false, content: @Composable () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(cs.surfaceContainer).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(if (compact) 22.dp else 28.dp)).background(cs.surfaceContainer).padding(if (compact) 12.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp)) {
         Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = cs.primary)
         content()
     }
 }
 
 @Composable
-fun EmojiColorPicker(p: Profile, onChange: (Profile) -> Unit) {
+fun EmojiColorPicker(p: Profile, compact: Boolean = false, onChange: (Profile) -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        PickCard(t("Emoji")) {
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = 5) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 16.dp)) {
+        PickCard(t("Emoji"), compact) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = if (compact) 7 else 5) {
                 EMOJIS.forEach { e ->
                     val sel = p.photo.isEmpty() && p.emoji == e
                     val rRaw by androidx.compose.animation.core.animateDpAsState(if (sel) 26.dp else 16.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "r")
@@ -185,32 +185,32 @@ fun EmojiColorPicker(p: Profile, onChange: (Profile) -> Unit) {
                             .border(if (sel) 2.dp else 0.dp, cs.primary, RoundedCornerShape(r))
                             .clickable { onChange(p.copy(emoji = e, photo = "")) },
                         contentAlignment = Alignment.Center,
-                    ) { if (e.isEmpty()) Text("Aa", fontWeight = FontWeight.Bold) else Text(e, fontSize = 24.sp) }
+                    ) { if (e.isEmpty()) Text("Aa", fontWeight = FontWeight.Bold) else Text(e, fontSize = if (compact) 20.sp else 24.sp) }
                 }
             }
         }
-        SwatchGrid(selected = p.color, autoOption = true, onPick = { onChange(p.copy(color = it)) })
+        SwatchGrid(selected = p.color, autoOption = true, compact = compact, onPick = { onChange(p.copy(color = it)) })
     }
 }
 
 /** Named color picker: a hero card with the chosen color + a labelled grid of swatches. */
 @Composable
-fun SwatchGrid(selected: Int, autoOption: Boolean, enabled: Boolean = true, onPick: (Int) -> Unit) {
+fun SwatchGrid(selected: Int, autoOption: Boolean, enabled: Boolean = true, compact: Boolean = false, onPick: (Int) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val list = (if (autoOption) listOf(t("Auto") to 0) else emptyList()) + ACCENTS.drop(if (autoOption) 1 else 0)
     val cur = list.firstOrNull { it.second == selected } ?: list.first()
     fun col(c: Int) = if (c == 0) cs.primary else Color(c)
     fun onCol(c: Color) = if (c.luminance() > 0.55f) Color(0xFF111111) else Color.White
     val hero by androidx.compose.animation.animateColorAsState(col(cur.second), MaterialTheme.motionScheme.defaultEffectsSpec(), label = "hero")
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 16.dp)) {
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(hero).padding(horizontal = 20.dp, vertical = 18.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(if (compact) 22.dp else 28.dp)).background(hero).padding(horizontal = if (compact) 16.dp else 20.dp, vertical = if (compact) 10.dp else 18.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(t("Selected color"), style = MaterialTheme.typography.labelMedium, color = onCol(hero).copy(alpha = 0.75f))
                 androidx.compose.animation.AnimatedContent(cur.first, label = "cname") { n ->
-                    Text(n, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = onCol(hero))
+                    Text(n, style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = onCol(hero))
                 }
             }
             Box(Modifier.clip(RoundedCornerShape(50)).background(onCol(hero).copy(alpha = 0.18f)).padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -220,8 +220,8 @@ fun SwatchGrid(selected: Int, autoOption: Boolean, enabled: Boolean = true, onPi
                 Icon("check", null, Modifier.size(20.dp), tint = hero)
             }
         }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(cs.surfaceContainer).padding(14.dp)) {
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(10.dp), maxItemsInEachRow = 5) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(if (compact) 22.dp else 28.dp)).background(cs.surfaceContainer).padding(if (compact) 8.dp else 14.dp)) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 6.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 10.dp), maxItemsInEachRow = if (compact) 10 else 5) {
                 list.forEach { (name, c) ->
                     val sel = c == selected
                     val ringRaw by androidx.compose.animation.core.animateDpAsState(if (sel) 3.dp else 0.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "ring")
@@ -233,11 +233,11 @@ fun SwatchGrid(selected: Int, autoOption: Boolean, enabled: Boolean = true, onPi
                         Box(Modifier.fillMaxWidth(0.86f).aspectRatio(1f).clip(CircleShape).border(ring, col(c), CircleShape).padding(ring * 2), contentAlignment = Alignment.Center) {
                             Box(Modifier.fillMaxSize().clip(CircleShape).background(col(c)), contentAlignment = Alignment.Center) {
                                 PAnim(sel, enter = androidx.compose.animation.scaleIn() + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut()) {
-                                    Icon("check", name, Modifier.size(20.dp), tint = onCol(col(c)))
+                                    Icon("check", name, Modifier.size(if (compact) 14.dp else 20.dp), tint = onCol(col(c)))
                                 }
                             }
                         }
-                        Text(name, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal, color = if (sel) cs.onSurface else cs.onSurfaceVariant)
+                        Text(name, fontSize = if (compact) 8.5.sp else 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal, color = if (sel) cs.onSurface else cs.onSurfaceVariant)
                     }
                 }
             }

@@ -725,21 +725,14 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
         val upTarget = remember(video.id, ended, autoNext, repMode) { if (ended && !autoNext && repMode == 0) pickNext() else null }
         val showUp = upTarget != null && !upDismissed && !inPip
         val busy = boosting || dragging || hud != null || seekFlash.isNotEmpty() || pfA.value > 0f || showUp
-        if (replayAsk) androidx.compose.material3.AlertDialog(
-            onDismissRequest = { replayAsk = false },
-            title = { Text(t("Replay"), fontWeight = FontWeight.ExtraBold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(t("What do you want to play again?"))
-                    androidx.compose.material3.FilledTonalButton(onClick = { replayAsk = false; player.seekTo(0); player.play(); tick++ }, modifier = Modifier.fillMaxWidth()) { Text(t("Replay this video")) }
-                    androidx.compose.material3.FilledTonalButton(
-                        onClick = { replayAsk = false; queue.firstOrNull()?.let { f -> if (f.id == video.id) { player.seekTo(0); player.play() } else onSelect(f) }; tick++ },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text(t("Start from the first video")) }
-                }
-            },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { replayAsk = false }) { Text(t("Cancel")) } },
-        )
+        if (replayAsk) queue.firstOrNull()?.let { first ->
+            ReplayDialog(
+                video, first,
+                onThis = { replayAsk = false; player.seekTo(0); player.play(); tick++ },
+                onFirst = { replayAsk = false; if (first.id == video.id) { player.seekTo(0); player.play() } else onSelect(first); tick++ },
+                onDismiss = { replayAsk = false },
+            )
+        }
         PAnim(showUp, Modifier.fillMaxSize(), enter = fadeIn() + scaleIn(initialScale = 0.92f), exit = fadeOut() + scaleOut(targetScale = 0.92f)) {
             upTarget?.let { UpNext(it, prefs.upSecs, onPlay = { go(it) }, onCancel = { upDismissed = true }) }
         }
@@ -1323,5 +1316,66 @@ private fun UpNext(v: Video, total: Int, onPlay: () -> Unit, onCancel: () -> Uni
             Spacer(Modifier.height(6.dp))
             info()
         }
+    }
+}
+
+
+/** End of the list, repeat off: choose between replaying this video or going back to the first one. */
+@Composable
+private fun ReplayDialog(cur: Video, first: Video, onThis: () -> Unit, onFirst: () -> Unit, onDismiss: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    androidx.compose.ui.window.Dialog(onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+            val wide = maxWidth > maxHeight
+            PAnim(shown, enter = fadeIn() + scaleIn(initialScale = 0.88f), exit = fadeOut() + scaleOut(targetScale = 0.9f)) {
+                Column(
+                    Modifier.widthIn(max = if (wide) 660.dp else 420.dp).fillMaxWidth().heightIn(max = maxHeight)
+                        .clip(RoundedCornerShape(32.dp)).background(cs.surfaceContainerHigh).verticalScroll(rememberScrollState()).padding(if (wide) 16.dp else 22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(if (wide) 10.dp else 14.dp),
+                ) {
+                    Box(Modifier.size(if (wide) 44.dp else 60.dp).clip(CircleShape).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
+                        Icon("restart_alt", null, Modifier.size(if (wide) 26.dp else 34.dp), tint = cs.onPrimaryContainer)
+                    }
+                    Text(t("Replay"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
+                    Text(t("What do you want to play again?"), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
+                    if (wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ReplayOption(cur, "restart_alt", t("Replay this video"), true, onThis, Modifier.weight(1f))
+                        ReplayOption(first, "skip_previous", t("Start from the first video"), false, onFirst, Modifier.weight(1f))
+                    } else {
+                        ReplayOption(cur, "restart_alt", t("Replay this video"), true, onThis, Modifier.fillMaxWidth())
+                        ReplayOption(first, "skip_previous", t("Start from the first video"), false, onFirst, Modifier.fillMaxWidth())
+                    }
+                    Box(
+                        Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onDismiss).padding(horizontal = 24.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { Text(t("Cancel"), fontWeight = FontWeight.ExtraBold, color = cs.primary) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReplayOption(v: Video, icon: String, label: String, primary: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val cs = MaterialTheme.colorScheme
+    val th = rememberThumb(v)
+    val bg = if (primary) cs.primaryContainer else cs.surfaceContainerHighest
+    val fg = if (primary) cs.onPrimaryContainer else cs.onSurface
+    Row(
+        modifier.clip(RoundedCornerShape(24.dp)).background(bg).clickable(onClick = onClick).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.width(92.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1E1E1E)), contentAlignment = Alignment.Center) {
+            if (th != null) Image(th, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Box(Modifier.fillMaxSize().background(Color(0x59000000)))
+            Icon(icon, null, Modifier.size(28.dp), tint = Color.White)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, fontWeight = FontWeight.ExtraBold, color = fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(v.name, style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon("chevron_right", null, Modifier.size(22.dp), tint = fg.copy(alpha = 0.7f))
     }
 }
