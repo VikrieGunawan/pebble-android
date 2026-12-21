@@ -306,7 +306,12 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
         val wasPlaying = if (firstLoad) curPrefs.autoplay else player.playWhenReady
         val b = MediaItem.Builder().setUri(video.uri)
         subUri?.takeIf { !isAssName(subName) }?.let { u ->
-            val mime = when { subName.endsWith(".vtt", true) -> MimeTypes.TEXT_VTT; subName.endsWith(".ass", true) || subName.endsWith(".ssa", true) -> MimeTypes.TEXT_SSA; else -> MimeTypes.APPLICATION_SUBRIP }
+            val mime = when {
+                subName.endsWith(".vtt", true) -> MimeTypes.TEXT_VTT
+                subName.endsWith(".ttml", true) || subName.endsWith(".dfxp", true) || subName.endsWith(".xml", true) -> MimeTypes.APPLICATION_TTML
+                subName.endsWith(".ass", true) || subName.endsWith(".ssa", true) -> MimeTypes.TEXT_SSA
+                else -> MimeTypes.APPLICATION_SUBRIP
+            }
             b.setSubtitleConfigurations(listOf(MediaItem.SubtitleConfiguration.Builder(u).setMimeType(mime).setLanguage("und").setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()))
         }
         var start = keep
@@ -363,7 +368,12 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
         assScript = null
         val u = subUri
         if (u != null && isAssName(subName)) {
-            assScript = withContext(Dispatchers.IO) { runCatching { ctx.contentResolver.openInputStream(u)!!.bufferedReader().use { parseAss(it.readText()) } }.getOrNull() }
+            assScript = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = ctx.contentResolver.openInputStream(u)!!.use { it.readBytes() }
+                    parseAss(decodeSubtitleBytes(bytes))
+                }.getOrNull()
+            }
             if (assScript == null) pebbleToast(ctx, t("Couldn't read this subtitle file"))
         }
     }
@@ -707,36 +717,61 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
         val ass = assScript ?: embScript
         if (subs && ass != null) AssFile(ass, player, vSize, subArea)
         else if (subs && assMode && cueLines.isNotEmpty()) SubLayer(cueLines, vSize, noTime, subArea)
-        if (subs && !assMode && cueText.isNotBlank()) {
-            val subBottom by animateDpAsState(if (show) 112.dp else 30.dp, label = "subBottom")
-            val sp = if (inPip) listOf(8, 9, 10, 12)[subSize].sp else listOf(14, 16, 19, 24)[subSize].sp
-            Box(
-                if (inPip) Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp).heightIn(max = maxHeight * 0.4f)
-                else Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(cutV).navigationBarsPadding()
-                    .padding(start = 28.dp + sideInset, end = 28.dp + sideInset + endPad.coerceAtLeast(0.dp), bottom = subBottom.coerceAtLeast(0.dp)).heightIn(max = maxHeight * 0.5f),
-                contentAlignment = Alignment.BottomCenter,
-            ) {
-                Text(
-                    cueText, color = Color.White, textAlign = TextAlign.Center,
-                    style = TextStyle(fontSize = sp, lineHeight = sp * 1.35f, fontWeight = FontWeight.SemiBold, shadow = if (subBg == 0) Shadow(Color.Black, Offset(0f, 2f), 6f) else null),
-                    modifier = Modifier.clip(RoundedCornerShape(if (inPip) 6.dp else 14.dp)).background(when (subBg) { 0 -> Color.Transparent; 1 -> Color(0xBD0A0814); else -> Color(0xF0000000) }).padding(horizontal = if (inPip) 5.dp else 14.dp, vertical = if (inPip) 2.dp else 6.dp),
-                )
+        if (subs && !assMode && cueList.isNotEmpty()) {
+            val richCues = remember(cueList) { cueList.mapNotNull { it.text }.map { parseRichCue(it, keepColors = true) }.filter { it.plainText.isNotBlank() } }
+            if (richCues.isNotEmpty()) {
+                val topAlign = richCues.any { (it.align ?: 2) >= 7 }
+                val midAlign = !topAlign && richCues.any { (it.align ?: 2) in 4..6 }
+                val subBottom by animateDpAsState(if (show) 112.dp else 30.dp, label = "subBottom")
+                val sp = if (inPip) listOf(8, 9, 10, 12)[subSize].sp else listOf(14, 16, 19, 24)[subSize].sp
+                val boxAlign = when {
+                    topAlign -> Alignment.TopCenter
+                    midAlign -> Alignment.Center
+                    else -> Alignment.BottomCenter
+                }
+                val padMod = when {
+                    inPip -> Modifier.padding(horizontal = 4.dp, vertical = 4.dp).heightIn(max = maxHeight * 0.4f)
+                    topAlign -> Modifier.windowInsetsPadding(cutV).statusBarsPadding().padding(start = 28.dp + sideInset, end = 28.dp + sideInset + endPad.coerceAtLeast(0.dp), top = 56.dp).heightIn(max = maxHeight * 0.4f)
+                    else -> Modifier.windowInsetsPadding(cutV).navigationBarsPadding().padding(start = 28.dp + sideInset, end = 28.dp + sideInset + endPad.coerceAtLeast(0.dp), bottom = if (midAlign) 0.dp else subBottom.coerceAtLeast(0.dp)).heightIn(max = maxHeight * 0.5f)
+                }
+                Box(
+                    Modifier.align(boxAlign).fillMaxWidth().then(padMod),
+                    contentAlignment = boxAlign,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        richCues.forEach { rc ->
+                            val ta = when ((rc.align ?: 2) % 3) {
+                                1 -> TextAlign.Start
+                                0 -> TextAlign.End
+                                else -> TextAlign.Center
+                            }
+                            Text(
+                                rc.annotated, color = Color.White, textAlign = ta,
+                                style = TextStyle(fontSize = sp, lineHeight = sp * 1.35f, fontWeight = FontWeight.SemiBold, shadow = if (subBg == 0) Shadow(Color.Black, Offset(0f, 2f), 6f) else null),
+                                modifier = Modifier.clip(RoundedCornerShape(if (inPip) 6.dp else 14.dp)).background(when (subBg) { 0 -> Color.Transparent; 1 -> Color(0xBD0A0814); else -> Color(0xF0000000) }).padding(horizontal = if (inPip) 5.dp else 14.dp, vertical = if (inPip) 2.dp else 6.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        // any action on the video (press and hold, double tap, swipe) hides the controls until it is done
-        // the video ended, auto-next is off and another video is queued: offer to play it after the countdown
         var upDismissed by remember(video.id) { mutableStateOf(false) }
-        LaunchedEffect(ended) { if (!ended) upDismissed = false }
+        var replayDismissed by remember(video.id) { mutableStateOf(false) }
+        LaunchedEffect(ended) { if (!ended) { upDismissed = false; replayDismissed = false } }
         val upTarget = remember(video.id, ended, autoNext, repMode) { if (ended && !autoNext && repMode == 0) pickNext() else null }
         val showUp = upTarget != null && !upDismissed && !inPip
+        val autoReplay = ended && !autoNext && repMode == 0 && upTarget == null && !inPip && !replayDismissed
         val busy = boosting || dragging || hud != null || seekFlash.isNotEmpty() || pfA.value > 0f || showUp
-        if (replayAsk) queue.firstOrNull()?.let { first ->
+        if (replayAsk || autoReplay) {
+            val first = queue.firstOrNull() ?: video
             ReplayDialog(
-                video, first,
-                onThis = { replayAsk = false; player.seekTo(0); player.play(); tick++ },
-                onFirst = { replayAsk = false; if (first.id == video.id) { player.seekTo(0); player.play() } else onSelect(first); tick++ },
-                onDismiss = { replayAsk = false },
+                cur = video,
+                first = first,
+                queueSize = queue.size.coerceAtLeast(1),
+                onThis = { replayAsk = false; replayDismissed = true; player.seekTo(0); player.play(); tick++ },
+                onFirst = { replayAsk = false; replayDismissed = true; if (first.id == video.id) { player.seekTo(0); player.play() } else onSelect(first); tick++ },
+                onDismiss = { replayAsk = false; replayDismissed = true },
             )
         }
         PAnim(showUp, Modifier.fillMaxSize(), enter = fadeIn() + scaleIn(initialScale = 0.92f), exit = fadeOut() + scaleOut(targetScale = 0.92f)) {
@@ -1326,62 +1361,3 @@ private fun UpNext(v: Video, total: Int, onPlay: () -> Unit, onCancel: () -> Uni
 }
 
 
-/** End of the list, repeat off: choose between replaying this video or going back to the first one. */
-@Composable
-private fun ReplayDialog(cur: Video, first: Video, onThis: () -> Unit, onFirst: () -> Unit, onDismiss: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { shown = true }
-    androidx.compose.ui.window.Dialog(onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        BoxWithConstraints(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-            val wide = maxWidth > maxHeight
-            PAnim(shown, enter = fadeIn() + scaleIn(initialScale = 0.88f), exit = fadeOut() + scaleOut(targetScale = 0.9f)) {
-                Column(
-                    Modifier.widthIn(max = if (wide) 660.dp else 420.dp).fillMaxWidth().heightIn(max = maxHeight)
-                        .clip(RoundedCornerShape(32.dp)).background(cs.surfaceContainerHigh).verticalScroll(rememberScrollState()).padding(if (wide) 16.dp else 22.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(if (wide) 10.dp else 14.dp),
-                ) {
-                    Box(Modifier.size(if (wide) 44.dp else 60.dp).clip(CircleShape).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
-                        Icon("restart_alt", null, Modifier.size(if (wide) 26.dp else 34.dp), tint = cs.onPrimaryContainer)
-                    }
-                    Text(t("Replay"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
-                    Text(t("What do you want to play again?"), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
-                    if (wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ReplayOption(cur, "restart_alt", t("Replay this video"), true, onThis, Modifier.weight(1f))
-                        ReplayOption(first, "skip_previous", t("Start from the first video"), false, onFirst, Modifier.weight(1f))
-                    } else {
-                        ReplayOption(cur, "restart_alt", t("Replay this video"), true, onThis, Modifier.fillMaxWidth())
-                        ReplayOption(first, "skip_previous", t("Start from the first video"), false, onFirst, Modifier.fillMaxWidth())
-                    }
-                    Box(
-                        Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onDismiss).padding(horizontal = 24.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { Text(t("Cancel"), fontWeight = FontWeight.ExtraBold, color = cs.primary) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReplayOption(v: Video, icon: String, label: String, primary: Boolean, onClick: () -> Unit, modifier: Modifier) {
-    val cs = MaterialTheme.colorScheme
-    val th = rememberThumb(v)
-    val bg = if (primary) cs.primaryContainer else cs.surfaceContainerHighest
-    val fg = if (primary) cs.onPrimaryContainer else cs.onSurface
-    Row(
-        modifier.clip(RoundedCornerShape(24.dp)).background(bg).clickable(onClick = onClick).padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(Modifier.width(92.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1E1E1E)), contentAlignment = Alignment.Center) {
-            if (th != null) Image(th, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            Box(Modifier.fillMaxSize().background(Color(0x59000000)))
-            Icon(icon, null, Modifier.size(28.dp), tint = Color.White)
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(label, fontWeight = FontWeight.ExtraBold, color = fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(v.name, style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Icon("chevron_right", null, Modifier.size(22.dp), tint = fg.copy(alpha = 0.7f))
-    }
-}

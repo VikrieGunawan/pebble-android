@@ -12,6 +12,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -22,6 +23,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import top.yukonga.miuix.kmp.theme.ColorSchemeMode
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.ThemeController
+import top.yukonga.miuix.kmp.theme.darkColorScheme as miuixDarkColorScheme
+import top.yukonga.miuix.kmp.theme.lightColorScheme as miuixLightColorScheme
+
+val LocalUiStyle = staticCompositionLocalOf { 0 }
 
 /** 30 accent colors (name to ARGB). */
 val ACCENTS: List<Pair<String, Int>> get() = listOf(
@@ -53,6 +61,52 @@ fun PebbleTheme(mode: Int, dynamic: Boolean, accent: Color, amoled: Boolean = fa
         typography = remember { pebbleTypography() },
         content = content,
     )
+}
+
+@Composable
+fun PebbleMiuixTheme(mode: Int, dynamic: Boolean, accent: Color, amoled: Boolean = false, content: @Composable () -> Unit) {
+    val sysDark = isSystemInDarkTheme()
+    val dark = when (mode) { 1 -> false; 2 -> true; else -> sysDark }
+    val useMonet = dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val schemeMode = when {
+        useMonet && mode == 1 -> ColorSchemeMode.MonetLight
+        useMonet && mode == 2 -> ColorSchemeMode.MonetDark
+        useMonet -> ColorSchemeMode.MonetSystem
+        mode == 1 -> ColorSchemeMode.Light
+        mode == 2 -> ColorSchemeMode.Dark
+        else -> ColorSchemeMode.System
+    }
+    val controller = remember(schemeMode, accent, dark) {
+        ThemeController(
+            colorSchemeMode = schemeMode,
+            lightColors = miuixLightColorScheme(primary = accent),
+            darkColors = miuixDarkColorScheme(primary = accent),
+            keyColor = if (useMonet) null else accent,
+            isDark = dark,
+        )
+    }
+    PebbleTheme(mode = mode, dynamic = dynamic, accent = accent, amoled = amoled) {
+        MiuixTheme(controller = controller) {
+            val base = MiuixTheme.colorScheme
+            val resolved = if (dark && amoled) {
+                base.copy(
+                    background = Color.Black,
+                    surface = Color.Black,
+                    surfaceContainer = Color(0xFF101010),
+                    surfaceContainerHigh = Color(0xFF181818),
+                    surfaceContainerHighest = Color(0xFF222222),
+                    surfaceVariant = Color(0xFF141414),
+                )
+            } else {
+                base
+            }
+            if (dark && amoled) {
+                MiuixTheme(colors = resolved, content = content)
+            } else {
+                content()
+            }
+        }
+    }
 }
 
 private fun on(c: Color) = if (c.luminance() > 0.5f) Color(0xFF111111) else Color.White

@@ -51,6 +51,7 @@ data class Prefs(
     val progress: Map<String, Prog> = emptyMap(),
     val vset: String = "",         // per-video settings (subtitle file, subtitle style)
     val lang: String = "",         // "" = follow the phone, otherwise a language code
+    val uiStyle: Int = 0,          // 0 material 3, 1 miuix
 )
 
 object K {
@@ -86,6 +87,7 @@ object K {
     val prog = stringPreferencesKey("prog")
     val vset = stringPreferencesKey("vset")
     val lang = stringPreferencesKey("lang")
+    val uiStyle = intPreferencesKey("uistyle")
 }
 
 class Store(context: Context) {
@@ -120,6 +122,7 @@ class Store(context: Context) {
             gridSize = p[K.gridSize] ?: 1,
             tabAnim = p[K.tabAnim] ?: 0,
             lang = p[K.lang] ?: "",
+            uiStyle = p[K.uiStyle] ?: 0,
             profile = Profile(p[K.pName] ?: "", p[K.pEmoji] ?: "", p[K.pColor] ?: 0, p[K.pPhoto] ?: ""),
             blacklist = p[K.bl] ?: emptySet(),
             favs = p[K.favs] ?: emptySet(),
@@ -174,7 +177,7 @@ class Store(context: Context) {
     suspend fun resetSettings() = ds.edit {
         val keys = listOf<Preferences.Key<*>>(
             K.theme, K.dyn, K.accent, K.layout, K.sort, K.autoplay, K.autoNext, K.upSecs, K.resume, K.autoFs,
-            K.skip, K.speed, K.fit, K.orient, K.onLost, K.wake, K.autoPip, K.bgPlay, K.amoled, K.gridSize, K.tabAnim, K.holdSpeed,
+            K.skip, K.speed, K.fit, K.orient, K.onLost, K.wake, K.autoPip, K.bgPlay, K.amoled, K.gridSize, K.tabAnim, K.holdSpeed, K.uiStyle,
         )
         keys.forEach { k -> it.remove(k) }
     }

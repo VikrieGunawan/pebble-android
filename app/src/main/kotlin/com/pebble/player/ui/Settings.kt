@@ -78,6 +78,7 @@ data class Cat(val id: String, val icon: String, val title: String, val sub: Str
 /** Every individual setting, so the search box finds them all (not just the page names). */
 private data class Hit(val page: String, val icon: String, val title: String, val sub: String)
 private val HITS get() = listOf(
+    Hit("appearance", "view_comfy", t("UI Style"), "Material 3, MIUIX, HyperOS"),
     Hit("appearance", "contrast", t("Mode"), t("Follow the phone, or always use light or dark theme")),
     Hit("appearance", "dark_mode", t("Pure black dark mode"), t("A true black AMOLED background")),
     Hit("appearance", "palette", "Material You", t("Use colors from your wallpaper")),

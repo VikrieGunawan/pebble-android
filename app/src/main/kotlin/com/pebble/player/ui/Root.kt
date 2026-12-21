@@ -101,8 +101,8 @@ fun PebbleRoot(app: PebbleApp, openUri: Uri?, onOpenConsumed: () -> Unit) {
     val prefs by app.store.prefs.collectAsStateWithLifecycle(Prefs())
     Lang.sel = prefs.lang
     var clearing by remember { mutableStateOf(false) }
-    CompositionLocalProvider(LocalApp provides app) {
-        PebbleTheme(prefs.theme, prefs.dynamic, Color(prefs.accent), prefs.amoled) {
+    CompositionLocalProvider(LocalApp provides app, LocalUiStyle provides prefs.uiStyle) {
+        val body: @Composable () -> Unit = {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Crossfade(
                     targetState = when {
@@ -121,6 +121,11 @@ fun PebbleRoot(app: PebbleApp, openUri: Uri?, onOpenConsumed: () -> Unit) {
                     }
                 }
             }
+        }
+        if (prefs.uiStyle == 1) {
+            PebbleMiuixTheme(prefs.theme, prefs.dynamic, Color(prefs.accent), prefs.amoled, body)
+        } else {
+            PebbleTheme(prefs.theme, prefs.dynamic, Color(prefs.accent), prefs.amoled, body)
         }
     }
 }
@@ -218,7 +223,38 @@ private fun MainFlow(app: PebbleApp, prefs: Prefs, openUri: Uri?, onOpenConsumed
             }
         }
         CompositionLocalProvider(LocalVideoMenu provides { v: Video -> menuFor = v }, LocalFolderMenu provides { p: String -> folderMenu = p }) {
-        run {
+        if (prefs.uiStyle == 1) {
+            MiuixMainShell(
+                prefs = prefs,
+                store = app.store,
+                all = all,
+                visible = visible,
+                tab = tab,
+                lastTab = lastTab,
+                onTab = { tab = it },
+                libFolder = libFolder,
+                onOpenFolder = openFolder,
+                query = query,
+                onQuery = { query = it },
+                granted = granted,
+                scanned = scanned,
+                refreshing = refreshing,
+                onRefresh = { refresh() },
+                onAskPerm = { ask.launch(needPerm()) },
+                onToggleTheme = {
+                    val nx = (prefs.theme + 1) % 3
+                    scope.launch { app.store.put(K.theme, nx) }
+                    pebbleToast(ctx, t("Theme") + ": " + listOf(t("Same as device"), t("Light"), t("Dark"))[nx])
+                },
+                onProfile = { profileDialog = true },
+                onPlay = ::play,
+                onClearAll = startClear,
+                homeScroll = homeScroll,
+                favGrid = favGrid,
+                histGrid = histGrid,
+                wide = wide,
+            )
+        } else run {
         Row(Modifier.fillMaxSize()) {
         if (wide) PAnim(
             tab != 4,
@@ -309,12 +345,18 @@ private fun MainFlow(app: PebbleApp, prefs: Prefs, openUri: Uri?, onOpenConsumed
     }
 
     update?.let { u -> UpdateDialog(u, { dismissedVer = u.version; update = null }, { skipVersion(ctx, u.version); update = null }) }
-    if (askExit) AlertDialog(
-        onDismissRequest = { askExit = false }, title = { Text(t("Exit Pebble?")) }, text = { Text(t("Do you want to close the app?")) },
-        confirmButton = { TextButton({ askExit = false; (ctx as? android.app.Activity)?.finish() }) { Text(t("Exit")) } },
-        dismissButton = { TextButton({ askExit = false }) { Text(t("Stay")) } },
-    )
-    if (profileDialog) ProfileDialog(prefs.profile, { profileDialog = false }) { p -> scope.launch { app.store.saveProfile(p) }; profileDialog = false }
+    if (askExit) {
+        if (prefs.uiStyle == 1) MiuixExitDialog(onStay = { askExit = false }, onExit = { askExit = false; (ctx as? android.app.Activity)?.finish() })
+        else AlertDialog(
+            onDismissRequest = { askExit = false }, title = { Text(t("Exit Pebble?")) }, text = { Text(t("Do you want to close the app?")) },
+            confirmButton = { TextButton({ askExit = false; (ctx as? android.app.Activity)?.finish() }) { Text(t("Exit")) } },
+            dismissButton = { TextButton({ askExit = false }) { Text(t("Stay")) } },
+        )
+    }
+    if (profileDialog) {
+        if (prefs.uiStyle == 1) MiuixProfileDialog(prefs.profile, { profileDialog = false }) { p -> scope.launch { app.store.saveProfile(p) }; profileDialog = false }
+        else ProfileDialog(prefs.profile, { profileDialog = false }) { p -> scope.launch { app.store.saveProfile(p) }; profileDialog = false }
+    }
 }
 
 /** Pull down to rescan, with the Material 3 Expressive loading indicator (the same one used for buffering). */

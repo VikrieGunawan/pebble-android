@@ -62,6 +62,12 @@ fun AppearancePage(prefs: Prefs, store: Store) {
             PlayStat(if (prefs.layout == 0) "grid_view" else "view_list", if (prefs.layout == 0) t("Grid") else t("List"), t("Layout"), Modifier.weight(1f))
         }
 
+        SectionLabel("tune", t("UI Style"))
+        TileChoiceCard(
+            "tune", t("UI Style"), t("Choose between Material 3 Expressive and MIUIX (HyperOS style)."),
+            listOf("palette", "view_comfy"), listOf("Material 3", "MIUIX"), prefs.uiStyle.coerceIn(0, 1),
+        ) { put(K.uiStyle, it) }
+
         SectionLabel("contrast", t("Theme"))
         TileChoiceCard(
             "contrast", t("Mode"), t("Follow the phone, or always use light or dark."),
@@ -206,23 +212,7 @@ private fun LanguageCard(cur: String, onPick: (String) -> Unit) {
             Text(name, color = cs.primary, fontWeight = FontWeight.Bold)
         }
     }
-    if (open) AlertDialog(
-        onDismissRequest = { open = false },
-        title = { Text(t("Language")) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                val rows = listOf("" to t("System default")) + Lang.order.zip(Lang.names)
-                rows.forEach { (code, label) ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onPick(code); open = false }.padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = cur == code, onClick = { onPick(code); open = false })
-                        Text(label)
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { open = false }) { Text(t("Close")) } },
-    )
+    if (open) {
+        LanguageDialog(cur = cur, onPick = onPick, onDismiss = { open = false })
+    }
 }

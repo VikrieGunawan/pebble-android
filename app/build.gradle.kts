@@ -25,9 +25,18 @@ android {
             keyAlias = "pebble"
             keyPassword = "pebble123"
         }
+        create("debugConfig") {
+            storeFile = file("${rootDir}/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debugConfig")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -47,11 +56,6 @@ android {
         // These prebuilt libs have no symbols to strip; keep them as-is instead of warning.
         jniLibs.keepDebugSymbols += setOf("**/libandroidx.graphics.path.so", "**/libdatastore_shared_counter.so")
     }
-}
-
-// Release only: the debug variant is switched off.
-androidComponents {
-    beforeVariants { variant -> if (variant.buildType == "debug") variant.enable = false }
 }
 
 kotlin {
@@ -86,4 +90,7 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui)
     implementation(libs.media3.common)
+    implementation(libs.miuix.ui)
+    implementation(libs.miuix.preference)
+    implementation(libs.miuix.icons)
 }

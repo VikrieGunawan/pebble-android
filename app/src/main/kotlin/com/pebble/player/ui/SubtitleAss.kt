@@ -52,7 +52,7 @@ internal fun isAssName(n: String) = n.endsWith(".ass", true) || n.endsWith(".ssa
 /** Look of a line at one moment (all sizes are fractions of the picture height). */
 internal class ItemDyn(
     val outline: Float, val outlineColor: Color, val shx: Float, val shy: Float, val shadowColor: Color,
-    val rx: Float = 0f, val ry: Float = 0f, val rz: Float = 0f,
+    val rx: Float = 0f, val ry: Float = 0f, val rz: Float = 0f, val blur: Float = 0f,
 )
 
 /** A \p vector drawing: path operations ([0,x,y] move, [1,x,y] line, [2,x1,y1,x2,y2,x3,y3] cubic) already divided by the picture height. */
@@ -99,21 +99,84 @@ private fun styled(cs: CharSequence, colors: Boolean): AnnotatedString = buildAn
     }
 }
 
-/** Subtitle lines that come from the video itself (Media3 already read their style and position). */
-private val cueDyn = ItemDyn(0.004f, Color.Black, 0f, 0f, Color.Transparent)
+internal fun decodeSubtitleBytes(bytes: ByteArray): String {
+    if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
+        return String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
+    }
+    if (bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) {
+        return String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+    }
+    if (bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
+        return String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+    }
+    return try {
+        Charsets.UTF_8.newDecoder()
+            .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+            .decode(java.nio.ByteBuffer.wrap(bytes))
+            .toString()
+    } catch (_: Exception) {
+        String(bytes, java.nio.charset.Charset.forName("windows-1252"))
+    }
+}
+
+private val cueDyn = ItemDyn(0.004f, Color.Black, 0f, 0f, Color(0x99000000), blur = 0.003f)
 
 internal fun cueItems(cues: List<Cue>): List<SubItem> = cues.mapNotNull { c ->
-    val text = c.text ?: return@mapNotNull null
-    val ln = if (c.line != Cue.DIMEN_UNSET && c.lineType == Cue.LINE_TYPE_FRACTION) c.line else 0.93f
+    val raw = c.text ?: return@mapNotNull null
+    val rich = parseRichCue(raw, keepColors = true)
+    if (rich.plainText.isBlank()) return@mapNotNull null
+    val plain = parseRichCue(raw, keepColors = false).annotated
+    val an = rich.align
+    val col = an?.let { (it - 1) % 3 }
+    val row = an?.let { (it - 1) / 3 }
+    val hasPos = rich.posX != null && rich.posY != null
+    val ln = when {
+        hasPos -> (rich.posY!! / 100f).coerceIn(0.02f, 0.98f)
+        row == 2 -> 0.08f
+        row == 1 -> 0.5f
+        row == 0 -> 0.93f
+        c.line != Cue.DIMEN_UNSET && c.lineType == Cue.LINE_TYPE_FRACTION -> c.line
+        else -> 0.93f
+    }
+    val x = when {
+        hasPos -> (rich.posX!! / 100f).coerceIn(0.02f, 0.98f)
+        col == 0 -> 0.06f
+        col == 2 -> 0.94f
+        c.position != Cue.DIMEN_UNSET -> c.position
+        else -> 0.5f
+    }
+    val ax = when {
+        col == 0 -> 0f
+        col == 2 -> 1f
+        c.positionAnchor == Cue.ANCHOR_TYPE_START -> 0f
+        c.positionAnchor == Cue.ANCHOR_TYPE_END -> 1f
+        else -> 0.5f
+    }
+    val ay = when {
+        row == 2 -> 0f
+        row == 1 -> 0.5f
+        row == 0 -> 1f
+        c.lineAnchor == Cue.ANCHOR_TYPE_START -> 0f
+        c.lineAnchor == Cue.ANCHOR_TYPE_MIDDLE -> 0.5f
+        else -> 1f
+    }
+    val textAlign = when {
+        col == 0 -> TextAlign.Start
+        col == 2 -> TextAlign.End
+        c.textAlignment?.name == "ALIGN_NORMAL" -> TextAlign.Start
+        c.textAlignment?.name == "ALIGN_OPPOSITE" -> TextAlign.End
+        else -> TextAlign.Center
+    }
     SubItem(
-        build = { _, _, mode, _ -> styled(text, mode == 0) },
-        x = if (c.position != Cue.DIMEN_UNSET) c.position else 0.5f, y = ln,
-        ax = when (c.positionAnchor) { Cue.ANCHOR_TYPE_START -> 0f; Cue.ANCHOR_TYPE_END -> 1f; else -> 0.5f },
-        ay = when (c.lineAnchor) { Cue.ANCHOR_TYPE_START -> 0f; Cue.ANCHOR_TYPE_MIDDLE -> 0.5f; else -> 1f },
+        build = { _, _, mode, _ -> if (mode == 0) rich.annotated else plain },
+        x = x, y = ln, ax = ax, ay = ay,
         size = if ((c.textSizeType == Cue.TEXT_SIZE_TYPE_FRACTIONAL || c.textSizeType == Cue.TEXT_SIZE_TYPE_FRACTIONAL_IGNORE_PADDING) && c.textSize > 0f) c.textSize else 0.05f,
-        align = when (c.textAlignment?.name) { "ALIGN_NORMAL" -> TextAlign.Start; "ALIGN_OPPOSITE" -> TextAlign.End; else -> TextAlign.Center },
+        align = textAlign,
         maxW = if (c.size != Cue.DIMEN_UNSET && c.size > 0f) c.size else 0.92f,
         fill = Color.White, dyn = { cueDyn }, box = null,
+        fade = rich.fade,
+        fixed = hasPos,
         bottomUp = ln > 0.4f,
     )
 }
@@ -154,16 +217,28 @@ private fun SubText(i: SubItem, h: Float, density: Density, time: LongState) {
             return@Box
         }
         val sp = with(density) { px.toSp() }
+        val blurPx = (d.blur * h).coerceAtLeast(0f)
         val style = TextStyle(fontSize = sp, lineHeight = sp * 1.15f, textAlign = i.align)
         if ((d.shx != 0f || d.shy != 0f) && d.shadowColor.alpha > 0f && i.box == null) {
             val dx = (d.shx * h).toInt(); val dy = (d.shy * h).toInt()
+            val shStyle = if (blurPx > 0.5f) {
+                style.copy(color = d.shadowColor, shadow = androidx.compose.ui.graphics.Shadow(d.shadowColor, blurRadius = blurPx * 2f))
+            } else {
+                style.copy(color = d.shadowColor)
+            }
             Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(dx, dy) }) {
-                if (d.outline > 0f) Text(i.build(px, density, 2, t), style = style.copy(color = d.shadowColor, drawStyle = Stroke(width = d.outline * h * 2f, join = StrokeJoin.Round)))
-                Text(i.build(px, density, 2, t), style = style.copy(color = d.shadowColor))
+                if (d.outline > 0f) Text(i.build(px, density, 2, t), style = shStyle.copy(drawStyle = Stroke(width = d.outline * h * 2f, join = StrokeJoin.Round)))
+                Text(i.build(px, density, 2, t), style = shStyle)
             }
         }
-        if (d.outline > 0f) Text(i.build(px, density, 1, t), style = style.copy(color = d.outlineColor, drawStyle = Stroke(width = d.outline * h * 2f, join = StrokeJoin.Round)))
-        Text(i.build(px, density, 0, t), style = style.copy(color = i.fill))
+        val outlineShadow = if (blurPx > 0.5f && d.outline > 0f && i.box == null) {
+            androidx.compose.ui.graphics.Shadow(d.outlineColor.copy(alpha = d.outlineColor.alpha * 0.85f), blurRadius = blurPx * 2.5f)
+        } else null
+        if (d.outline > 0f) Text(i.build(px, density, 1, t), style = style.copy(color = d.outlineColor, drawStyle = Stroke(width = d.outline * h * 2f, join = StrokeJoin.Round), shadow = outlineShadow))
+        val fillShadow = if (blurPx > 0.5f && d.outline <= 0f && i.box == null) {
+            androidx.compose.ui.graphics.Shadow(d.outlineColor.copy(alpha = 0.75f), blurRadius = blurPx * 2.5f)
+        } else null
+        Text(i.build(px, density, 0, t), style = style.copy(color = i.fill, shadow = fillShadow))
     }
 }
 

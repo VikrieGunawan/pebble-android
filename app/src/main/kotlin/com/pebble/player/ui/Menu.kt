@@ -153,7 +153,31 @@ fun VideoMenuSheet(v: Video, prefs: Prefs, store: Store, onPlay: () -> Unit, onR
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = cs.surfaceContainer) {
+    val isMiuix = LocalUiStyle.current == 1
+    if (isMiuix) {
+        MiuixVideoMenuSheet(
+            v = v,
+            fav = fav,
+            hasCover = hasCover,
+            inHistory = inHistory,
+            onPlay = onPlay,
+            onToggleFav = { scope.launch { store.toggleFav(v.uri.toString()) } },
+            onShare = {
+                val i = Intent(Intent.ACTION_SEND).apply { type = "video/*"; putExtra(Intent.EXTRA_STREAM, v.uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                ctx.startActivity(Intent.createChooser(i, t("Share video")))
+            },
+            onRename = { newName = v.name; renaming = true },
+            onPickCover = { coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            onRemoveCover = { coverFile.delete(); ThumbCache.invalidate(v.id) },
+            onCopy = { copyMode = true; destPicker.launch(null) },
+            onMove = { copyMode = false; destPicker.launch(null) },
+            onDetails = { details = true },
+            onHideFolder = { scope.launch { store.toggleBlacklist(v.path) }; onDismiss() },
+            onRemoveHistory = { scope.launch { store.removeProgress(v.uri.toString()) }; onDismiss() },
+            onDelete = { confirmDel = true },
+            onDismiss = onDismiss,
+        )
+    } else ModalBottomSheet(onDismissRequest = onDismiss, containerColor = cs.surfaceContainer) {
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.width(84.dp).height(48.dp).clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainerHigh)) {
@@ -190,41 +214,46 @@ fun VideoMenuSheet(v: Video, prefs: Prefs, store: Store, onPlay: () -> Unit, onR
         }
     }
 
-    if (renaming) AlertDialog(
-        onDismissRequest = { renaming = false }, title = { Text(t("Rename video")) },
-        text = { OutlinedTextField(newName, { newName = it }, singleLine = true, label = { Text(t("Name")) }) },
-        confirmButton = {
-            TextButton({
-                renaming = false
-                val clean = newName.trim().replace(Regex("[\\\\/:*?\"<>|]"), "")
-                if (clean.isNotEmpty()) {
-                    val ext = realName().substringAfterLast('.', v.ext.lowercase())
-                    renameNow(android.content.ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, "$clean.$ext") })
-                }
-            }) { Text(t("Rename")) }
-        },
-        dismissButton = { TextButton({ renaming = false }) { Text(t("Cancel")) } },
-    )
+    if (renaming) {
+        val doRename: (String) -> Unit = { input ->
+            renaming = false
+            val clean = input.trim().replace(Regex("[\\\\/:*?\"<>|]"), "")
+            if (clean.isNotEmpty()) {
+                val ext = realName().substringAfterLast('.', v.ext.lowercase())
+                renameNow(android.content.ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, "$clean.$ext") })
+            }
+        }
+        if (isMiuix) MiuixRenameDialog(newName, { renaming = false }, doRename)
+        else AlertDialog(
+            onDismissRequest = { renaming = false }, title = { Text(t("Rename video")) },
+            text = { OutlinedTextField(newName, { newName = it }, singleLine = true, label = { Text(t("Name")) }) },
+            confirmButton = { TextButton({ doRename(newName) }) { Text(t("Rename")) } },
+            dismissButton = { TextButton({ renaming = false }) { Text(t("Cancel")) } },
+        )
+    }
     busy?.let { msg ->
-        AlertDialog(
+        if (isMiuix) MiuixBusyDialog(msg)
+        else AlertDialog(
             onDismissRequest = { }, confirmButton = { }, title = { Text(msg) },
             text = { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(48.dp)) } },
         )
     }
     if (details) VideoDetailsDialog(v, prefs) { details = false }
-    if (confirmDel) AlertDialog(
-        onDismissRequest = { confirmDel = false }, title = { Text(t("Delete this video?")) }, text = { Text(t("The file is removed from your phone. Android will ask you to confirm.")) },
-        confirmButton = {
-            TextButton({
-                confirmDel = false
-                if (Build.VERSION.SDK_INT >= 30) {
-                    try { delLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(MediaStore.createDeleteRequest(ctx.contentResolver, listOf(v.uri)).intentSender).build()) }
-                    catch (_: Exception) { pebbleToast(ctx, t("Couldn't delete")) }
-                } else pebbleToast(ctx, t("Delete needs Android 11 or newer"))
-            }) { Text(t("Delete"), color = cs.error) }
-        },
-        dismissButton = { TextButton({ confirmDel = false }) { Text(t("Cancel")) } },
-    )
+    if (confirmDel) {
+        val doDelete = {
+            confirmDel = false
+            if (Build.VERSION.SDK_INT >= 30) {
+                try { delLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(MediaStore.createDeleteRequest(ctx.contentResolver, listOf(v.uri)).intentSender).build()) }
+                catch (_: Exception) { pebbleToast(ctx, t("Couldn't delete")) }
+            } else pebbleToast(ctx, t("Delete needs Android 11 or newer"))
+        }
+        if (isMiuix) MiuixDeleteDialog({ confirmDel = false }, doDelete)
+        else AlertDialog(
+            onDismissRequest = { confirmDel = false }, title = { Text(t("Delete this video?")) }, text = { Text(t("The file is removed from your phone. Android will ask you to confirm.")) },
+            confirmButton = { TextButton(doDelete) { Text(t("Delete"), color = cs.error) } },
+            dismissButton = { TextButton({ confirmDel = false }) { Text(t("Cancel")) } },
+        )
+    }
 }
 
 
@@ -238,6 +267,7 @@ private val SORT_OPTS get() = listOf(
 /** Bottom sheet like the website's t("Sort by") menu. */
 @Composable
 fun SortSheet(current: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+    if (LocalUiStyle.current == 1) { MiuixSortSheet(current, onPick, onDismiss); return }
     val cs = MaterialTheme.colorScheme
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = cs.surfaceContainer) {
         Column(Modifier.navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -302,7 +332,21 @@ fun FolderMenuSheet(path: String, videos: List<Video>, prefs: Prefs, store: Stor
     val vids = remember(path, videos) { videos.filter { it.path.startsWith(path) }.sortedWith { a, b -> NaturalOrder.compare(a.name, b.name) } }
     val name = path.trimEnd('/').substringAfterLast('/').ifBlank { t("Videos") }
     var details by remember { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = cs.surfaceContainer) {
+    if (LocalUiStyle.current == 1) {
+        MiuixFolderMenuSheet(
+            name = name,
+            subtitle = videoCount(vids.size) + " · ${fmtSize(vids.sumOf { it.size })}",
+            onPlayAll = { vids.firstOrNull()?.let { onPlay(it, vids) } },
+            onShuffle = { val l = vids.shuffled(); l.firstOrNull()?.let { onPlay(it, l) } },
+            onOpen = onOpen,
+            onDetails = { details = true },
+            onHide = {
+                scope.launch { vids.map { it.path }.distinct().filter { it !in prefs.blacklist }.forEach { store.toggleBlacklist(it) } }
+                onDismiss()
+            },
+            onDismiss = onDismiss,
+        )
+    } else ModalBottomSheet(onDismissRequest = onDismiss, containerColor = cs.surfaceContainer) {
         Column(Modifier.navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 IconTile("folder", 48.dp, filled = true)

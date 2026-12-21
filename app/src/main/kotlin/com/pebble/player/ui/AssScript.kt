@@ -204,7 +204,8 @@ private fun parseDraw(s: String, scale: Float): List<FloatArray> {
             "s" -> {
                 val n = v.size / 2
                 for (k in 0..n - 4) {
-                    fun px(j: Int) = v[(k + j) * 2]; fun py(j: Int) = v[(k + j) * 2 + 1]
+                    fun px(j: Int) = v[(k + j) * 2]
+                    fun py(j: Int) = v[(k + j) * 2 + 1]
                     if (k == 0) ops += floatArrayOf(if (ops.isEmpty()) 0f else 1f, (px(0) + 4 * px(1) + px(2)) / 6f, (py(0) + 4 * py(1) + py(2)) / 6f)
                     ops += floatArrayOf(2f, (2 * px(1) + px(2)) / 3f, (2 * py(1) + py(2)) / 3f, (px(1) + 2 * px(2)) / 3f, (py(1) + 2 * py(2)) / 3f, (px(1) + 4 * px(2) + px(3)) / 6f, (py(1) + 4 * py(2) + py(3)) / 6f)
                 }
@@ -253,10 +254,12 @@ private fun buildItem(
             t.startsWith("2c") -> s.c2 = rgb(s.c2, t.drop(2))
             t.startsWith("3c") -> s.c3 = rgb(s.c3, t.drop(2))
             t.startsWith("4c") -> s.c4 = rgb(s.c4, t.drop(2))
-            t.startsWith("clip") || t.startsWith("iclip") -> Unit
+            t.startsWith("clip(") -> if (!anim) args().let { a -> if (a.size == 4) { val v = a.map { num(it) }; if (v.all { it != null }) clip = floatArrayOf(v[0]!! / resX, v[1]!! / resY, v[2]!! / resX, v[3]!! / resY) } }
+            t.startsWith("iclip(") -> Unit
             t.startsWith("c") -> s.c1 = rgb(s.c1, t.drop(1))
             t.startsWith("fscx") -> s.scx = num(t.drop(4))?.div(100f) ?: b.scx
             t.startsWith("fscy") -> s.scy = num(t.drop(4))?.div(100f) ?: b.scy
+            t == "fsc" -> { s.scx = b.scx; s.scy = b.scy }
             t.startsWith("fsp") -> s.sp = num(t.drop(3)) ?: b.sp
             t.startsWith("fax") -> s.fax = num(t.drop(3)) ?: 0f
             t.startsWith("fay") -> s.fay = num(t.drop(3)) ?: 0f
@@ -300,8 +303,6 @@ private fun buildItem(
                 }
             }
             t.startsWith("org(") -> args().let { a -> if (a.size >= 2) { val ox = num(a[0]); val oy = num(a[1]); if (ox != null && oy != null) org = floatArrayOf(ox / resX, oy / resY) } }
-            t.startsWith("clip(") -> args().let { a -> if (a.size == 4) { val v = a.map { num(it) }; if (v.all { it != null }) clip = floatArrayOf(v[0]!! / resX, v[1]!! / resY, v[2]!! / resX, v[3]!! / resY) } }
-            t.startsWith("iclip") -> Unit
             t.startsWith("an") -> t.drop(2).toIntOrNull()?.let { if (it in 1..9) align = it }
             t.startsWith("alpha") -> Unit
             t.startsWith("a") && t.drop(1).toIntOrNull() != null -> align = legacyAlign(t.drop(1).toInt())
@@ -336,6 +337,25 @@ private fun buildItem(
             flush()
             for (tag in splitTags(raw.substring(i + 1, close))) applyTag(tag.trim(), cur, false)
             i = close + 1
+        } else if (ch == '<' && cur.draw == 0) {
+            val close = raw.indexOf('>', i)
+            if (close > i) {
+                val tag = raw.substring(i + 1, close).trim().lowercase()
+                when {
+                    tag == "b" -> { flush(); cur.bold = 1 }
+                    tag == "/b" -> { flush(); cur.bold = st.bold }
+                    tag == "i" -> { flush(); cur.italic = true }
+                    tag == "/i" -> { flush(); cur.italic = st.italic }
+                    tag == "u" -> { flush(); cur.underline = true }
+                    tag == "/u" -> { flush(); cur.underline = st.underline }
+                    tag == "s" || tag == "del" || tag == "strike" -> { flush(); cur.strike = true }
+                    tag == "/s" || tag == "/del" || tag == "/strike" -> { flush(); cur.strike = st.strike }
+                    tag == "br" || tag == "br/" || tag == "br /" -> sb.append('\n')
+                    tag.startsWith("font") || tag == "/font" -> { flush(); if (tag == "/font") { cur.st.c1 = st.primary; cur.font = fontFor(st.font, fonts) } else { parseHtmlColorAttr(tag)?.let { cur.st.c1 = it }; parseHtmlFaceAttr(tag)?.let { cur.font = fontFor(it, fonts) } } }
+                    else -> sb.append(ch).also { i++; continue }
+                }
+                i = close + 1
+            } else { sb.append(ch); i++ }
         } else if (ch == '\\' && i + 1 < raw.length && raw[i + 1] == 'N') { sb.append('\n'); i += 2 }
         else if (ch == '\\' && i + 1 < raw.length && raw[i + 1] == 'n') { sb.append(if (q == 2) '\n' else ' '); i += 2 }
         else if (ch == '\\' && i + 1 < raw.length && raw[i + 1] == 'h') { sb.append('\u00A0'); i += 2 }
@@ -384,7 +404,7 @@ private fun buildItem(
         return ItemDyn(
             outline = if (box != null) 0f else s.bord.coerceAtLeast(0f) / defRes, outlineColor = s.c3,
             shx = s.shx / defRes, shy = s.shy / defRes, shadowColor = if (box != null) Color.Transparent else s.c4,
-            rx = s.frx, ry = s.fry, rz = s.frz,
+            rx = s.frx, ry = s.fry, rz = s.frz, blur = s.blur.coerceAtLeast(0f) / defRes,
         )
     }
     val staticDyn = if (animated || first.anims.isNotEmpty()) null else dynAt(0L)
@@ -411,7 +431,7 @@ private fun buildItem(
                 for (r in textRuns) {
                     val s = r.at(t, dur)
                     val start0 = length
-                    append(r.text)
+                    append(decodeHtmlEntities(r.text))
                     val kc = r.kMode > 0 && t < r.kStart + (if (r.kMode == 2) r.kDur / 2 else 0L)
                     val c = when (mode) { 0 -> if (kc) s.c2 else s.c1; 1 -> s.c3; else -> s.c4 }
                     val f = (s.fs / baseFs) * s.scy
