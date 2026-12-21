@@ -156,6 +156,7 @@ fun VideoMenuSheet(v: Video, prefs: Prefs, store: Store, onPlay: () -> Unit, onR
     val isMiuix = LocalUiStyle.current == 1
     if (isMiuix) {
         MiuixVideoMenuSheet(
+            show = !details && !renaming && !confirmDel && busy == null,
             v = v,
             fav = fav,
             hasCover = hasCover,
@@ -334,6 +335,7 @@ fun FolderMenuSheet(path: String, videos: List<Video>, prefs: Prefs, store: Stor
     var details by remember { mutableStateOf(false) }
     if (LocalUiStyle.current == 1) {
         MiuixFolderMenuSheet(
+            show = !details,
             name = name,
             subtitle = videoCount(vids.size) + " · ${fmtSize(vids.sumOf { it.size })}",
             onPlayAll = { vids.firstOrNull()?.let { onPlay(it, vids) } },

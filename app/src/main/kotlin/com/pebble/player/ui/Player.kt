@@ -173,14 +173,14 @@ internal val pPanel: Color get() = if (PLIGHT) Color(0xF5FFFFFF) else GLASS
 internal val pDialog: Color get() = if (PLIGHT) Color(0xF7FFFFFF) else Color(0xF2181330)
 internal val pTrack: Color get() = if (PLIGHT) Color(0x331B1730) else Color(0x40FFFFFF)
 internal val pScrim: Color get() = if (PLIGHT) Color(0xCCFFFFFF) else Color(0xCC000000)
-private val RATIOS get() = listOf(0f to t("Auto"), (16f / 9f) to "16:9", (4f / 3f) to "4:3", (21f / 9f) to "21:9", 1f to "1:1", (9f / 16f) to "9:16")
+internal val RATIOS get() = listOf(0f to t("Auto"), (16f / 9f) to "16:9", (4f / 3f) to "4:3", (21f / 9f) to "21:9", 1f to "1:1", (9f / 16f) to "9:16")
 internal val PRESETS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f)
-private val FITS get() = listOf(t("Fit"), t("Crop"), t("Stretch"), t("Width"))
+internal val FITS get() = listOf(t("Fit"), t("Crop"), t("Stretch"), t("Width"))
 internal val ORIENTS get() = listOf(t("Auto"), t("Portrait"), t("Landscape"))
 
 internal fun fmtSpeed(v: Float): String = String.format(java.util.Locale.US, "%.2f", v).trimEnd('0').trimEnd('.') + "×"
 
-private fun trackLabel(f: Format, i: Int, kind: String): String =
+internal fun trackLabel(f: Format, i: Int, kind: String): String =
     f.label ?: f.language?.takeIf { it != "und" }?.let { java.util.Locale.forLanguageTag(it).getDisplayLanguage(appLocale()).replaceFirstChar { c -> c.uppercase() }.ifBlank { it } } ?: "$kind ${i + 1}"
 
 internal tailrec fun Context.activity(): Activity? = when (this) {
@@ -189,7 +189,7 @@ internal tailrec fun Context.activity(): Activity? = when (this) {
     else -> null
 }
 
-private fun deviceLabel(d: AudioDeviceInfo): String = when (d.type) {
+internal fun deviceLabel(d: AudioDeviceInfo): String = when (d.type) {
     AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> t("Phone speaker")
     AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> t("Phone earpiece")
     AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> t("Wired headphones")
@@ -200,7 +200,7 @@ private fun deviceLabel(d: AudioDeviceInfo): String = when (d.type) {
 
 private fun isSsa(f: Format) = f.sampleMimeType == MimeTypes.TEXT_SSA || f.codecs == MimeTypes.TEXT_SSA || f.sampleMimeType?.contains("ssa", true) == true
 
-private fun listOutputs(am: AudioManager): List<AudioDeviceInfo> {
+internal fun listOutputs(am: AudioManager): List<AudioDeviceInfo> {
     val all = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter {
         isBt(it) || it.type in listOf(
             AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET,
@@ -219,6 +219,7 @@ object PipHook { var enter: (() -> Unit)? = null }
 @Composable
 fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, onClose: () -> Unit, onSelect: (Video) -> Unit) {
     PLIGHT = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    val isMiuix = LocalUiStyle.current == 1
     val ctx = LocalContext.current
     val act = remember { ctx.activity() }
     // floating window (picture-in-picture): subtitles must shrink or they cover the picture
@@ -678,7 +679,10 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
         if ((buffering || failing != null || !ready) && error == null) Box(
             Modifier.fillMaxSize().windowInsetsPadding(cutV).padding(start = sideInset, end = sideInset + endPad.coerceAtLeast(0.dp)),
             contentAlignment = Alignment.Center,
-        ) { androidx.compose.material3.LoadingIndicator(Modifier.size(56.dp)) }
+        ) {
+            if (isMiuix) MiuixBufferingIndicator()
+            else androidx.compose.material3.LoadingIndicator(Modifier.size(56.dp))
+        }
         if (pfA.value > 0f || seekFlash.isNotEmpty()) Box(
             Modifier.fillMaxSize().padding(start = sideInset, end = sideInset + endPad.coerceAtLeast(0.dp)),
             contentAlignment = Alignment.Center,
@@ -692,12 +696,14 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
                 Modifier.clip(RoundedCornerShape(28.dp)).background(Color(0x99000000)).padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(if (seekFlash[0] == 'r') "skip_b:${curPrefs.skip}" else "skip_f:${curPrefs.skip}", null, Modifier.size(30.dp), tint = Color.White)
+                Icon(if (seekFlash[0] == 'r') "skip_b:${curPrefs.skip}" else "skip_f:${curPrefs.skip}", null, Modifier.size(30.dp), tint = Color.White, fill = isMiuix)
                 Text(seekFlash.drop(1), color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
         }
         hud?.let { (ic, v) ->
-            Row(
+            if (isMiuix) {
+                MiuixPlayerHud(ic, v, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp))
+            } else Row(
                 Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp).clip(RoundedCornerShape(26.dp)).background(Color(0xB80A0814)).padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -706,12 +712,16 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
                 Text("${(v * 100).roundToInt()}%", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             }
         }
-        if (boosting) Row(
-            Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp).clip(RoundedCornerShape(26.dp)).background(Color(0xB80A0814)).padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon("speed", null, Modifier.size(22.dp), tint = cs.primary)
-            Text("${fmtSpeed(curPrefs.holdSpeed)} speed", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+        if (boosting) {
+            if (isMiuix) {
+                MiuixBoostPill("${fmtSpeed(curPrefs.holdSpeed)} speed", Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp))
+            } else Row(
+                Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp).clip(RoundedCornerShape(26.dp)).background(Color(0xB80A0814)).padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon("speed", null, Modifier.size(22.dp), tint = cs.primary)
+                Text("${fmtSpeed(curPrefs.holdSpeed)} speed", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+            }
         }
         val subArea = Modifier.padding(start = sideInset, end = sideInset + endPad.coerceAtLeast(0.dp))
         val ass = assScript ?: embScript
@@ -775,10 +785,59 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
             )
         }
         PAnim(showUp, Modifier.fillMaxSize(), enter = fadeIn() + scaleIn(initialScale = 0.92f), exit = fadeOut() + scaleOut(targetScale = 0.92f)) {
-            upTarget?.let { UpNext(it, prefs.upSecs, onPlay = { go(it) }, onCancel = { upDismissed = true }) }
+            upTarget?.let {
+                if (isMiuix) MiuixUpNext(it, prefs.upSecs, onPlay = { go(it) }, onCancel = { upDismissed = true })
+                else UpNext(it, prefs.upSecs, onPlay = { go(it) }, onCancel = { upDismissed = true })
+            }
         }
         PAnim(show && ready && !busy, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
             val padEnd = endPad.coerceAtLeast(0.dp)
+            if (isMiuix) {
+                val replay = ended && repMode == 0 && (!autoNext || (if (shuffle) queue.size > 1 else next == null))
+                MiuixPlayerControls(
+                    video = video,
+                    isPlaying = isPlaying,
+                    ended = ended,
+                    repMode = repMode,
+                    autoNext = autoNext,
+                    shuffle = shuffle,
+                    queueSize = queue.size,
+                    hasPrev = prev != null,
+                    hasNext = pickNext() != null,
+                    skipSecs = curPrefs.skip,
+                    orient = orient,
+                    panel = panel,
+                    speed = speed,
+                    subsOn = subUri != null && subs,
+                    sleepActive = sleepEnd > 0,
+                    pos = pos,
+                    dur = dur,
+                    scrub = scrub,
+                    fraction = frac.floatValue,
+                    cutV = cutV,
+                    sideInset = sideInset,
+                    padEnd = padEnd,
+                    onHeadBounds = { headRect = it },
+                    onBotBounds = { botRect = it },
+                    onClose = onClose,
+                    onRotate = { orient = (orient + 1) % 3; pebbleToast(ctx, ORIENTS[orient]) },
+                    onTogglePanel = ::togglePanel,
+                    onPrev = { go(prev) },
+                    onSkipBack = { player.seekTo((player.currentPosition - curPrefs.skip * 1000L).coerceAtLeast(0)); tick++ },
+                    onPlayPauseOrReplay = {
+                        if (replay) {
+                            if (queue.size > 1) replayAsk = true else { player.seekTo(0); player.play() }
+                        } else if (player.isPlaying) player.pause() else player.play()
+                        tick++
+                    },
+                    onSkipForward = { player.seekTo((player.currentPosition + curPrefs.skip * 1000L).coerceAtMost(player.duration.coerceAtLeast(0))); tick++ },
+                    onNext = { go(pickNext()) },
+                    onScrubChange = { scrub = it },
+                    onScrubFinish = { f -> player.seekTo((f * dur).toLong()); scrub = null },
+                    onCycleRepeat = { repMode = (repMode + 1) % 3 },
+                    onEnterPip = ::enterPip,
+                )
+            } else {
             val corner by animateDpAsState(if (isPlaying) 20.dp else 30.dp, label = "playCorner")
             val glass = pGlass
             val rim = pRim
@@ -849,6 +908,7 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
                     }
                 }
             }
+            }
         }
 
         PAnim(
@@ -858,6 +918,52 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
             exit = if (land) slideOutHorizontally { it } + fadeOut() else slideOutVertically { it } + fadeOut(),
         ) {
             val shown = shownPanel ?: lastPanel
+            if (isMiuix) {
+                MiuixPlayerPanel(
+                    shown = shown,
+                    land = land,
+                    maxHeight = maxHeight,
+                    cutV = cutV,
+                    rightInset = rightInset,
+                    video = video,
+                    queue = queue,
+                    prefs = prefs,
+                    am = am,
+                    tracks = tracks,
+                    speed = speed,
+                    subs = subs,
+                    subUri = subUri,
+                    subName = subName,
+                    assMode = assMode,
+                    subSize = subSize,
+                    subBg = subBg,
+                    muted = muted,
+                    boost = boost,
+                    fit = fit,
+                    ratio = ratio,
+                    sleepEnd = sleepEnd,
+                    nowMs = nowMs,
+                    shuffle = shuffle,
+                    autoNext = autoNext,
+                    onClose = { panel = null },
+                    onApplySpeed = { v, save -> applySpeed(v, save) },
+                    onSubsChange = { subs = it },
+                    onPickSubFile = { pickSub.launch(arrayOf("*/*")) },
+                    onPickTrack = { pickTrack(it) },
+                    onSubSize = { subSize = it },
+                    onSubBg = { subBg = it },
+                    onRemoveSub = { subUri = null; subName = "" },
+                    onMutedChange = { muted = it },
+                    onBoostChange = { boost = it },
+                    onOpenAudioOutput = { audioDlg = true },
+                    onApplyFit = { applyFit(it) },
+                    onRatioChange = { ratio = it },
+                    onSleepEnd = { sleepEnd = it },
+                    onShuffleToggle = { shuffle = !shuffle },
+                    onAutoNextToggle = { autoNext = !autoNext },
+                    onSelectVideo = onSelect,
+                )
+            } else {
             val (pIcon, pTitle, pSub) = when (shown) {
                 "speed" -> Triple("speed", t("Playback speed"), if (speed == 1f) t("Normal") else fmtSpeed(speed))
                 "subs" -> Triple("closed_caption", t("Subtitles"), if (subUri != null) subName else t("No file loaded"))
@@ -964,6 +1070,7 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
                     }
                 }
             }
+            }
         }
 
         // Error found: keep "buffering" and freeze the controls for a moment, then show the error.
@@ -974,7 +1081,10 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
         error?.let { e -> PlayerErrorScreen(e, video, { error = null; failing = null; player.prepare(); player.play() }, onClose) }
     }
 
-    if (audioDlg) AudioOutputDialog(am, player, prefs.onLost) { audioDlg = false }
+    if (audioDlg) {
+        if (isMiuix) MiuixAudioOutputDialog(am, player, prefs.onLost) { audioDlg = false }
+        else AudioOutputDialog(am, player, prefs.onLost) { audioDlg = false }
+    }
 }
 
 @Composable
@@ -1145,7 +1255,7 @@ private fun AudioOutputDialog(am: AudioManager, player: ExoPlayer, onLost: Int, 
     }
 }
 
-private fun audioIcon(d: AudioDeviceInfo?): String = when {
+internal fun audioIcon(d: AudioDeviceInfo?): String = when {
     d == null -> "speaker"
     isBt(d) -> "bluetooth"
     d.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "speaker"
@@ -1153,7 +1263,7 @@ private fun audioIcon(d: AudioDeviceInfo?): String = when {
     else -> "headphones"
 }
 
-private fun audioKind(d: AudioDeviceInfo): String = when {
+internal fun audioKind(d: AudioDeviceInfo): String = when {
     isBt(d) -> "Bluetooth"
     d.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER || d.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> t("Built in")
     d.type == AudioDeviceInfo.TYPE_USB_DEVICE || d.type == AudioDeviceInfo.TYPE_USB_HEADSET -> "USB"

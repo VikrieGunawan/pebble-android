@@ -233,6 +233,7 @@ private fun MainFlow(app: PebbleApp, prefs: Prefs, openUri: Uri?, onOpenConsumed
                 lastTab = lastTab,
                 onTab = { tab = it },
                 libFolder = libFolder,
+                libTrail = libTrail,
                 onOpenFolder = openFolder,
                 query = query,
                 onQuery = { query = it },

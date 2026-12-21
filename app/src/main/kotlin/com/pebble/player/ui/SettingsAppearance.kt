@@ -64,8 +64,9 @@ fun AppearancePage(prefs: Prefs, store: Store) {
 
         SectionLabel("tune", t("UI Style"))
         TileChoiceCard(
-            "tune", t("UI Style"), t("Choose between Material 3 Expressive and MIUIX (HyperOS style)."),
+            "tune", t("UI Style"), t("Choose between Material 3 Expressive and MIUIX (HyperOS style, Experimental)."),
             listOf("palette", "view_comfy"), listOf("Material 3", "MIUIX"), prefs.uiStyle.coerceIn(0, 1),
+            badges = mapOf(1 to "Experimental"),
         ) { put(K.uiStyle, it) }
 
         SectionLabel("contrast", t("Theme"))
@@ -125,7 +126,7 @@ fun AppearancePage(prefs: Prefs, store: Store) {
 
 /** Fixed-size sketch of the chosen layout: list = 2 rows, grid = 2 columns (4 tiles) or 3 columns (6 tiles). Same size in portrait and landscape. */
 @Composable
-private fun LayoutPreview(prefs: Prefs) {
+internal fun LayoutPreview(prefs: Prefs) {
     val cs = MaterialTheme.colorScheme
     val cols = if (prefs.layout == 1) 1 else if (prefs.gridSize == 0 && (!isPhoneScreen() || maxGridCols() >= 3)) 3 else 2
     val gap = 6.dp
@@ -156,7 +157,17 @@ private fun LayoutPreview(prefs: Prefs) {
 
 /** Card with a title and a row of big icon tiles to pick from. */
 @Composable
-internal fun TileChoiceCard(icon: String, title: String, desc: String, icons: List<String>, labels: List<String>, selected: Int, disabled: Set<Int> = emptySet(), onSelect: (Int) -> Unit) {
+internal fun TileChoiceCard(
+    icon: String,
+    title: String,
+    desc: String,
+    icons: List<String>,
+    labels: List<String>,
+    selected: Int,
+    disabled: Set<Int> = emptySet(),
+    badges: Map<Int, String> = emptyMap(),
+    onSelect: (Int) -> Unit,
+) {
     val cs = MaterialTheme.colorScheme
     PlayCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -171,12 +182,25 @@ internal fun TileChoiceCard(icon: String, title: String, desc: String, icons: Li
                 val on = i == selected
                 val bg by animateColorAsState(if (on) cs.primary else cs.surfaceContainerHighest, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "tcBg")
                 val fg by animateColorAsState(if (on) cs.onPrimary else cs.onSurfaceVariant, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "tcFg")
+                val badge = badges[i]
                 Column(
-                    Modifier.weight(1f).alpha(if (i in disabled) 0.35f else 1f).clip(RoundedCornerShape(20.dp)).background(bg).clickable(enabled = i !in disabled) { onSelect(i) }.padding(vertical = 14.dp),
+                    Modifier.weight(1f).alpha(if (i in disabled) 0.35f else 1f).clip(RoundedCornerShape(20.dp)).background(bg).clickable(enabled = i !in disabled) { onSelect(i) }.padding(vertical = 14.dp, horizontal = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Icon(icons[i], null, Modifier.size(26.dp), tint = fg)
                     Text(l, color = fg, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, maxLines = 1)
+                    if (badge != null) {
+                        Text(
+                            badge,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (on) cs.primary else cs.onTertiaryContainer,
+                            maxLines = 1,
+                            modifier = Modifier.clip(RoundedCornerShape(50))
+                                .background(if (on) cs.onPrimary else cs.tertiaryContainer)
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
                 }
             }
         }

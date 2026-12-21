@@ -11,6 +11,8 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.TextStyle
@@ -18,11 +20,17 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.findViewTreeNavigationEventDispatcherOwner
+import androidx.navigationevent.setViewTreeNavigationEventDispatcherOwner
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.pebble.player.R
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
@@ -85,25 +93,42 @@ fun PebbleMiuixTheme(mode: Int, dynamic: Boolean, accent: Color, amoled: Boolean
             isDark = dark,
         )
     }
-    PebbleTheme(mode = mode, dynamic = dynamic, accent = accent, amoled = amoled) {
-        MiuixTheme(controller = controller) {
-            val base = MiuixTheme.colorScheme
-            val resolved = if (dark && amoled) {
-                base.copy(
-                    background = Color.Black,
-                    surface = Color.Black,
-                    surfaceContainer = Color(0xFF101010),
-                    surfaceContainerHigh = Color(0xFF181818),
-                    surfaceContainerHighest = Color(0xFF222222),
-                    surfaceVariant = Color(0xFF141414),
-                )
-            } else {
-                base
-            }
-            if (dark && amoled) {
-                MiuixTheme(colors = resolved, content = content)
-            } else {
-                content()
+    val view = LocalView.current
+    val navOwner = remember {
+        object : NavigationEventDispatcherOwner {
+            override val navigationEventDispatcher = NavigationEventDispatcher()
+        }
+    }
+    DisposableEffect(view, navOwner) {
+        val root = view.rootView
+        val prev = root.findViewTreeNavigationEventDispatcherOwner()
+        root.setViewTreeNavigationEventDispatcherOwner(navOwner)
+        onDispose {
+            root.setViewTreeNavigationEventDispatcherOwner(prev)
+            navOwner.navigationEventDispatcher.dispose()
+        }
+    }
+    CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides navOwner) {
+        PebbleTheme(mode = mode, dynamic = dynamic, accent = accent, amoled = amoled) {
+            MiuixTheme(controller = controller) {
+                val base = MiuixTheme.colorScheme
+                val resolved = if (dark && amoled) {
+                    base.copy(
+                        background = Color.Black,
+                        surface = Color.Black,
+                        surfaceContainer = Color(0xFF101010),
+                        surfaceContainerHigh = Color(0xFF181818),
+                        surfaceContainerHighest = Color(0xFF222222),
+                        surfaceVariant = Color(0xFF141414),
+                    )
+                } else {
+                    base
+                }
+                if (dark && amoled) {
+                    MiuixTheme(colors = resolved, content = content)
+                } else {
+                    content()
+                }
             }
         }
     }

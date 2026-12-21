@@ -3,10 +3,8 @@ package com.pebble.player.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -50,26 +47,11 @@ import top.yukonga.miuix.kmp.basic.Button as MiuixButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.CardDefaults as MiuixCardDefaults
-import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
+import top.yukonga.miuix.kmp.basic.HorizontalDivider as MiuixDivider
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator as MiuixLoading
-import top.yukonga.miuix.kmp.basic.SmallTitle as MiuixSmallTitle
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Copy
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Favorites
-import top.yukonga.miuix.kmp.icon.extended.FavoritesFill
-import top.yukonga.miuix.kmp.icon.extended.Folder
-import top.yukonga.miuix.kmp.icon.extended.Hide
-import top.yukonga.miuix.kmp.icon.extended.Image as MiuixImageIcon
-import top.yukonga.miuix.kmp.icon.extended.Info
-import top.yukonga.miuix.kmp.icon.extended.Play
-import top.yukonga.miuix.kmp.icon.extended.Recent
-import top.yukonga.miuix.kmp.icon.extended.Rename
-import top.yukonga.miuix.kmp.icon.extended.Share
-import top.yukonga.miuix.kmp.icon.extended.Sort
 import top.yukonga.miuix.kmp.preference.ArrowPreference as MiuixArrowPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference as MiuixRadioPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -77,6 +59,44 @@ import top.yukonga.miuix.kmp.window.WindowBottomSheet as MiuixBottomSheet
 import top.yukonga.miuix.kmp.window.WindowDialog as MiuixWindowDialog
 import java.text.SimpleDateFormat
 import java.util.Date
+
+@Composable
+internal fun MiuixFilledBadge(icon: String, tint: Color, sizeDp: Int = 34) {
+    Box(
+        Modifier.size(sizeDp.dp).clip(RoundedCornerShape((sizeDp * 0.3f).dp)).background(tint.copy(alpha = 0.16f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, Modifier.size((sizeDp * 0.56f).dp), tint = tint, fill = true)
+    }
+}
+
+@Composable
+internal fun MiuixStatTile(icon: String, value: String, label: String, modifier: Modifier = Modifier) {
+    val mc = MiuixTheme.colorScheme
+    MiuixCard(modifier = modifier, colors = MiuixCardDefaults.defaultColors(color = mc.surfaceContainerHigh)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            MiuixFilledBadge(icon, mc.primary, 30)
+            MiuixText(value, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = mc.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            MiuixText(label, fontSize = 11.sp, color = mc.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+internal fun MiuixExperimentalBadge(modifier: Modifier = Modifier) {
+    val mc = MiuixTheme.colorScheme
+    MiuixText(
+        text = "Experimental",
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Bold,
+        color = mc.primary,
+        maxLines = 1,
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(mc.primary.copy(alpha = 0.15f))
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+    )
+}
 
 @Composable
 internal fun MiuixExitDialog(onStay: () -> Unit, onExit: () -> Unit) {
@@ -102,10 +122,10 @@ internal fun MiuixExitDialog(onStay: () -> Unit, onExit: () -> Unit) {
 internal fun MiuixSortSheet(current: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
     val mc = MiuixTheme.colorScheme
     val opts = listOf(
-        t("Recently added") to 0,
-        t("Name") to 1,
-        t("Duration") to 2,
-        t("File size") to 3,
+        Triple("schedule", t("Recently added"), 0),
+        Triple("sort_by_alpha", t("Name"), 1),
+        Triple("timer", t("Duration"), 2),
+        Triple("hard_drive", t("File size"), 3),
     )
     MiuixBottomSheet(
         show = true,
@@ -114,12 +134,15 @@ internal fun MiuixSortSheet(current: Int, onPick: (Int) -> Unit, onDismiss: () -
     ) {
         Column(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             MiuixCard(colors = MiuixCardDefaults.defaultColors(color = mc.surfaceContainerHigh)) {
-                opts.forEach { (label, i) ->
+                opts.forEachIndexed { idx, (ic, label, i) ->
+                    val sel = current == i
                     MiuixRadioPreference(
                         title = label,
-                        selected = current == i,
+                        selected = sel,
+                        startAction = { MiuixFilledBadge(ic, if (sel) mc.primary else mc.onSurfaceVariantSummary, 32) },
                         onClick = { onPick(i); onDismiss() },
                     )
+                    if (idx < opts.lastIndex) MiuixDivider(Modifier.padding(start = 58.dp, end = 16.dp))
                 }
             }
             MiuixTextButton(text = t("Close"), onClick = onDismiss, modifier = Modifier.fillMaxWidth())
@@ -218,6 +241,8 @@ internal fun MiuixDeleteDialog(onDismiss: () -> Unit, onDelete: () -> Unit) {
                 colors = MiuixButtonDefaults.buttonColors(color = mc.errorContainer),
                 modifier = Modifier.weight(1f),
             ) {
+                Icon("delete", null, Modifier.size(16.dp), tint = mc.error, fill = true)
+                Spacer(Modifier.width(6.dp))
                 MiuixText(t("Delete"), color = mc.error, fontWeight = FontWeight.SemiBold)
             }
         }
@@ -266,9 +291,10 @@ internal fun MiuixVideoDetailsDialog(v: Video, prefs: Prefs, onClose: () -> Unit
         if (info == null) {
             Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) { MiuixLoading() }
         } else {
-            Column(Modifier.fillMaxWidth().heightIn(max = 500.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp)).background(Color(0xFF141418))) {
                     if (bmp != null) Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    else Icon("movie", null, Modifier.align(Alignment.Center).size(36.dp), tint = Color.White.copy(alpha = 0.65f), fill = true)
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xAA000000)))))
                     Row(Modifier.align(Alignment.BottomStart).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOfNotNull(fmt(v.dur), fmtSize(v.size), v.res.takeIf { it.isNotEmpty() }).forEach { chip ->
@@ -276,16 +302,24 @@ internal fun MiuixVideoDetailsDialog(v: Video, prefs: Prefs, onClose: () -> Unit
                         }
                     }
                 }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MiuixStatTile("schedule", fmt(v.dur), t("Length"), Modifier.weight(1f))
+                    MiuixStatTile("hard_drive", fmtSize(v.size), t("Size"), Modifier.weight(1f))
+                    MiuixStatTile("movie", v.res.ifEmpty { "-" }, t("Resolution"), Modifier.weight(1f))
+                }
                 MiuixCard(colors = MiuixCardDefaults.defaultColors(color = mc.surfaceContainerHigh)) {
-                    info?.resolution?.let { MiuixInfoPair(t("Resolution"), it) }
-                    info?.video?.let { MiuixInfoPair(t("Video"), it) }
-                    info?.let { MiuixInfoPair(t("Audio"), if (it.audio.isEmpty()) t("No audio track") else it.audio.joinToString("\n")) }
-                    info?.let { MiuixInfoPair(t("Subtitles in the file"), if (it.subs.isEmpty()) t("None built in") else it.subs.joinToString("\n")) }
-                    info?.container?.let { MiuixInfoPair(t("Container"), it) }
-                    MiuixInfoPair(t("Location"), place)
-                    MiuixInfoPair(t("Added"), added)
-                    MiuixInfoPair(t("Favorite"), if (fav) t("Yes, pinned in Favorites") else t("No"))
+                    info?.resolution?.let { MiuixInfoPair("hd", t("Resolution"), it) }
+                    info?.video?.let { MiuixInfoPair("smart_display", t("Video"), it) }
+                    info?.let { MiuixInfoPair("music_note", t("Audio"), if (it.audio.isEmpty()) t("No audio track") else it.audio.joinToString("\n")) }
+                    info?.let { MiuixInfoPair("closed_caption", t("Subtitles in the file"), if (it.subs.isEmpty()) t("None built in") else it.subs.joinToString("\n")) }
+                    info?.container?.let { MiuixInfoPair("movie", t("Container"), it) }
+                    info?.storage?.let { MiuixInfoPair("hard_drive", t("Storage"), it) }
+                    MiuixInfoPair("folder", t("Location"), place)
+                    MiuixInfoPair("calendar_month", t("Added"), added)
+                    info?.modified?.let { MiuixInfoPair("edit", t("Modified"), it) }
+                    MiuixInfoPair("favorite", t("Favorite"), if (fav) t("Yes, pinned in Favorites") else t("No"))
                     MiuixInfoPair(
+                        "history",
                         t("Watched"),
                         if (prog == null || prog.dur <= 0) t("Not started") else t("{0} of {1} · {2}%", fmt(prog.pos), fmt(prog.dur), (prog.pos * 100 / prog.dur).coerceIn(0, 100)),
                     )
@@ -324,13 +358,15 @@ internal fun MiuixFolderDetailsDialog(name: String, path: String, vids: List<Vid
         onDismissRequest = onClose,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MiuixStatTile("movie", "${vids.size}", t("Videos"), Modifier.weight(1f))
+                MiuixStatTile("hard_drive", fmtSize(vids.sumOf { it.size }), t("Size"), Modifier.weight(1f))
+                MiuixStatTile("schedule", fmt(vids.sumOf { it.dur }), t("Length"), Modifier.weight(1f))
+            }
             MiuixCard(colors = MiuixCardDefaults.defaultColors(color = mc.surfaceContainerHigh)) {
-                MiuixInfoPair(t("Videos"), "${vids.size}")
-                MiuixInfoPair(t("Size"), fmtSize(vids.sumOf { it.size }))
-                MiuixInfoPair(t("Length"), fmt(vids.sumOf { it.dur }))
-                MiuixInfoPair(t("Location"), path.ifEmpty { "/" })
-                MiuixInfoPair(t("Subfolders"), if (subs == 0) t("None") else "$subs")
-                if (longest != null) MiuixInfoPair(t("Longest video"), "${longest.name} · ${fmt(longest.dur)}")
+                MiuixInfoPair("folder", t("Location"), path.ifEmpty { "/" })
+                MiuixInfoPair("folder_open", t("Subfolders"), if (subs == 0) t("None") else "$subs")
+                if (longest != null) MiuixInfoPair("schedule", t("Longest video"), "${longest.name} · ${fmt(longest.dur)}")
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MiuixTextButton(
@@ -348,16 +384,24 @@ internal fun MiuixFolderDetailsDialog(name: String, path: String, vids: List<Vid
 }
 
 @Composable
-private fun MiuixInfoPair(label: String, value: String) {
+private fun MiuixInfoPair(icon: String, label: String, value: String) {
     val mc = MiuixTheme.colorScheme
-    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        MiuixText(label, fontSize = 12.sp, color = mc.onSurfaceVariantSummary)
-        MiuixText(value, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = mc.onSurface, maxLines = 6, overflow = TextOverflow.Ellipsis)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        MiuixFilledBadge(icon, mc.primary, 30)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            MiuixText(label, fontSize = 11.sp, color = mc.onSurfaceVariantSummary)
+            MiuixText(value, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = mc.onSurface, maxLines = 6, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
 @Composable
 internal fun MiuixVideoMenuSheet(
+    show: Boolean = true,
     v: Video,
     fav: Boolean,
     hasCover: Boolean,
@@ -379,7 +423,7 @@ internal fun MiuixVideoMenuSheet(
     val mc = MiuixTheme.colorScheme
     val bmp = rememberThumb(v)
     MiuixBottomSheet(
-        show = true,
+        show = show,
         title = v.name,
         onDismissRequest = onDismiss,
     ) {
@@ -390,6 +434,7 @@ internal fun MiuixVideoMenuSheet(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.width(88.dp).height(50.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF141418))) {
                     bmp?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                    if (bmp == null) Icon("movie", null, Modifier.align(Alignment.Center).size(22.dp), tint = Color.White.copy(alpha = 0.7f), fill = true)
                 }
                 Column(Modifier.weight(1f)) {
                     MiuixText(v.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = mc.onSurface)
@@ -398,35 +443,51 @@ internal fun MiuixVideoMenuSheet(
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MiuixButton(onClick = { onDismiss(); onPlay() }, colors = MiuixButtonDefaults.buttonColorsPrimary(), modifier = Modifier.weight(1f)) {
-                    MiuixIcon(MiuixIcons.Play, contentDescription = null, modifier = Modifier.size(16.dp), tint = mc.onPrimary)
+                    Icon("play_arrow", null, Modifier.size(16.dp), tint = mc.onPrimary, fill = true)
                     Spacer(Modifier.width(4.dp))
-                    MiuixText(t("Play"), fontSize = 13.sp, color = mc.onPrimary, fontWeight = FontWeight.SemiBold)
+                    MiuixText(t("Play"), fontSize = 12.sp, maxLines = 1, color = mc.onPrimary, fontWeight = FontWeight.SemiBold)
                 }
                 MiuixButton(onClick = onToggleFav, modifier = Modifier.weight(1f)) {
-                    MiuixIcon(if (fav) MiuixIcons.FavoritesFill else MiuixIcons.Favorites, contentDescription = null, modifier = Modifier.size(16.dp), tint = if (fav) mc.primary else mc.onSurface)
+                    Icon(if (fav) "heart_broken" else "favorite", null, Modifier.size(16.dp), tint = if (fav) mc.primary else mc.onSurface, fill = true)
                     Spacer(Modifier.width(4.dp))
-                    MiuixText(if (fav) t("Unfavorite") else t("Favorite"), fontSize = 12.sp, maxLines = 1, color = mc.onSurface)
+                    MiuixText(if (fav) t("Unfavorite") else t("Favorite"), fontSize = 11.sp, maxLines = 1, color = mc.onSurface)
                 }
                 MiuixButton(onClick = onShare, modifier = Modifier.weight(1f)) {
-                    MiuixIcon(MiuixIcons.Share, contentDescription = null, modifier = Modifier.size(16.dp), tint = mc.onSurface)
+                    Icon("share", null, Modifier.size(16.dp), tint = mc.onSurface, fill = true)
                     Spacer(Modifier.width(4.dp))
                     MiuixText(t("Share"), fontSize = 12.sp, maxLines = 1, color = mc.onSurface)
                 }
             }
             MiuixCard(colors = MiuixCardDefaults.defaultColors(color = mc.surfaceContainerHigh)) {
-                MiuixArrowPreference(title = t("Rename"), onClick = onRename)
-                MiuixArrowPreference(title = t("Cover image"), onClick = onPickCover)
-                if (hasCover) MiuixArrowPreference(title = t("Remove cover image"), onClick = onRemoveCover)
-                MiuixArrowPreference(title = t("Copy to folder…"), onClick = onCopy)
-                MiuixArrowPreference(title = t("Move to folder…"), onClick = onMove)
+                MiuixArrowPreference(title = t("Rename"), startAction = { MiuixFilledBadge("edit", mc.primary, 32) }, onClick = onRename)
+                MiuixDivider(Modifier.padding(start = 58.dp, end = 16.dp))
+                MiuixArrowPreference(title = t("Cover image"), startAction = { MiuixFilledBadge("image", mc.primary, 32) }, onClick = onPickCover)
+                if (hasCover) {
+                    MiuixDivider(Modifier.padding(start = 58.dp, end = 16.dp))
+                    MiuixArrowPreference(title = t("Remove cover image"), startAction = { MiuixFilledBadge("hide_image", mc.primary, 32) }, onClick = onRemoveCover)
+                }
+                MiuixDivider(Modifier.padding(start = 58.dp, end = 16.dp))
+                MiuixArrowPreference(title = t("Copy to folder…"), startAction = { MiuixFilledBadge("content_copy", mc.primary, 32) }, onClick = onCopy)
+                MiuixDivider(Modifier.padding(start = 58.dp, end = 16.dp))
+                MiuixArrowPreference(title = t("Move to folder…"), startAction = { MiuixFilledBadge("drive_file_move", mc.primary, 32) }, onClick = onMove)
             }
             MiuixCard(colors = MiuixCardDefaults.defaultColors(color = mc.surfaceContainerHigh)) {
-                MiuixArrowPreference(title = t("Details"), onClick = onDetails)
-                if (v.path.isNotEmpty()) MiuixArrowPreference(title = t("Hide this folder"), onClick = onHideFolder)
-                if (inHistory) MiuixArrowPreference(title = t("Remove from history"), onClick = onRemoveHistory)
+                MiuixArrowPreference(title = t("Details"), startAction = { MiuixFilledBadge("info", mc.primary, 32) }, onClick = onDetails)
+                if (v.path.isNotEmpty()) {
+                    MiuixDivider(Modifier.padding(start = 58.dp, end = 16.dp))
+                    MiuixArrowPreference(title = t("Hide this folder"), startAction = { MiuixFilledBadge("visibility_off", mc.primary, 32) }, onClick = onHideFolder)
+                }
+                if (inHistory) {
+                    MiuixDivider(Modifier.padding(start = 58.dp, end = 16.dp))
+                    MiuixArrowPreference(title = t("Remove from history"), startAction = { MiuixFilledBadge("history", mc.primary, 32) }, onClick = onRemoveHistory)
+                }
             }
             MiuixCard(colors = MiuixCardDefaults.defaultColors(color = mc.errorContainer.copy(alpha = 0.65f))) {
-                MiuixArrowPreference(title = t("Delete from device"), onClick = onDelete)
+                MiuixArrowPreference(
+                    title = t("Delete from device"),
+                    startAction = { MiuixFilledBadge("delete", mc.error, 32) },
+                    onClick = onDelete,
+                )
             }
         }
     }
@@ -434,6 +495,7 @@ internal fun MiuixVideoMenuSheet(
 
 @Composable
 internal fun MiuixFolderMenuSheet(
+    show: Boolean = true,
     name: String,
     subtitle: String,
     onPlayAll: () -> Unit,
@@ -445,28 +507,40 @@ internal fun MiuixFolderMenuSheet(
 ) {
     val mc = MiuixTheme.colorScheme
     MiuixBottomSheet(
-        show = true,
+        show = show,
         title = name,
         onDismissRequest = onDismiss,
     ) {
         Column(Modifier.fillMaxWidth().padding(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            MiuixText(subtitle, fontSize = 12.sp, color = mc.onSurfaceVariantSummary)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                MiuixFilledBadge("folder", mc.primary, 40)
+                Column(Modifier.weight(1f)) {
+                    MiuixText(name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = mc.onSurface)
+                    MiuixText(subtitle, fontSize = 12.sp, color = mc.onSurfaceVariantSummary)
+                }
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MiuixButton(onClick = { onDismiss(); onPlayAll() }, colors = MiuixButtonDefaults.buttonColorsPrimary(), modifier = Modifier.weight(1f)) {
-                    MiuixText(t("Play all"), fontSize = 12.sp, color = mc.onPrimary, fontWeight = FontWeight.SemiBold)
+                    Icon("play_arrow", null, Modifier.size(16.dp), tint = mc.onPrimary, fill = true)
+                    Spacer(Modifier.width(4.dp))
+                    MiuixText(t("Play all"), fontSize = 11.sp, maxLines = 1, color = mc.onPrimary, fontWeight = FontWeight.SemiBold)
                 }
                 MiuixButton(onClick = { onDismiss(); onShuffle() }, modifier = Modifier.weight(1f)) {
-                    MiuixText(t("Shuffle"), fontSize = 12.sp, color = mc.onSurface)
+                    Icon("shuffle", null, Modifier.size(16.dp), tint = mc.onSurface, fill = true)
+                    Spacer(Modifier.width(4.dp))
+                    MiuixText(t("Shuffle"), fontSize = 11.sp, maxLines = 1, color = mc.onSurface)
                 }
                 MiuixButton(onClick = { onDismiss(); onOpen() }, modifier = Modifier.weight(1f)) {
-                    MiuixText(t("Open"), fontSize = 12.sp, color = mc.onSurface)
+                    Icon("folder_open", null, Modifier.size(16.dp), tint = mc.onSurface, fill = true)
+                    Spacer(Modifier.width(4.dp))
+                    MiuixText(t("Open"), fontSize = 11.sp, maxLines = 1, color = mc.onSurface)
                 }
             }
             MiuixCard(colors = MiuixCardDefaults.defaultColors(color = mc.surfaceContainerHigh)) {
-                MiuixArrowPreference(title = t("Details"), onClick = onDetails)
-                MiuixArrowPreference(title = t("Hide this folder"), onClick = onHide)
+                MiuixArrowPreference(title = t("Details"), startAction = { MiuixFilledBadge("info", mc.primary, 32) }, onClick = onDetails)
+                MiuixDivider(Modifier.padding(start = 58.dp, end = 16.dp))
+                MiuixArrowPreference(title = t("Hide this folder"), startAction = { MiuixFilledBadge("visibility_off", mc.primary, 32) }, onClick = onHide)
             }
         }
     }
 }
-

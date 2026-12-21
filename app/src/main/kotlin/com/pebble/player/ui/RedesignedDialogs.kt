@@ -65,20 +65,10 @@ import top.yukonga.miuix.kmp.basic.Button as MiuixButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.CardDefaults as MiuixCardDefaults
-import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
-import top.yukonga.miuix.kmp.basic.SmallTitle as MiuixSmallTitle
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Ok
-import top.yukonga.miuix.kmp.icon.extended.Play
-import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.icon.extended.RotateLeft
-import top.yukonga.miuix.kmp.icon.extended.Search
-import top.yukonga.miuix.kmp.icon.extended.Translate
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference as MiuixRadioPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog as MiuixWindowDialog
@@ -358,12 +348,12 @@ private fun MiuixLanguageDialog(cur: String, onPick: (String) -> Unit, onDismiss
                 label = t("Search languages"),
                 singleLine = true,
                 leadingIcon = {
-                    MiuixIcon(MiuixIcons.Search, contentDescription = null, modifier = Modifier.padding(start = 12.dp).size(18.dp), tint = mc.onSurfaceVariantActions)
+                    Icon("search", contentDescription = null, modifier = Modifier.padding(start = 12.dp).size(18.dp), tint = mc.onSurfaceVariantActions, fill = true)
                 },
                 trailingIcon = if (query.isNotEmpty()) {
                     {
                         MiuixIconButton(onClick = { query = "" }) {
-                            MiuixIcon(MiuixIcons.Close, contentDescription = t("Clear"), modifier = Modifier.size(16.dp), tint = mc.onSurfaceVariantActions)
+                            Icon("close", contentDescription = t("Clear"), modifier = Modifier.size(16.dp), tint = mc.onSurfaceVariantActions, fill = true)
                         }
                     }
                 } else null,
@@ -405,7 +395,7 @@ private fun MiuixLanguageDialog(cur: String, onPick: (String) -> Unit, onDismiss
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            MiuixIcon(MiuixIcons.Search, contentDescription = null, modifier = Modifier.size(28.dp), tint = mc.onSurfaceVariantSummary)
+                            Icon("search", contentDescription = null, modifier = Modifier.size(28.dp), tint = mc.onSurfaceVariantSummary, fill = true)
                             MiuixText(t("No results"), fontWeight = FontWeight.SemiBold, color = mc.onSurface)
                             MiuixText(t("Try another word."), fontSize = 13.sp, color = mc.onSurfaceVariantSummary)
                         }
@@ -652,7 +642,7 @@ private fun MiuixReplayDialog(
                     colors = MiuixButtonDefaults.buttonColorsPrimary(),
                     modifier = Modifier.weight(1.3f),
                 ) {
-                    MiuixIcon(MiuixIcons.Refresh, contentDescription = null, modifier = Modifier.size(18.dp), tint = mc.onPrimary)
+                    Icon("restart_alt", contentDescription = null, modifier = Modifier.size(18.dp), tint = mc.onPrimary, fill = true)
                     Spacer(Modifier.width(6.dp))
                     MiuixText(t("Replay"), fontWeight = FontWeight.SemiBold, color = mc.onPrimary)
                 }
@@ -679,7 +669,7 @@ private fun MiuixReplayCard(
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Color(0xFF141418))) {
                 if (th != null) Image(th, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                else MiuixIcon(MiuixIcons.Play, contentDescription = null, modifier = Modifier.align(Alignment.Center).size(30.dp), tint = Color.White.copy(alpha = 0.7f))
+                else Icon("movie", contentDescription = null, modifier = Modifier.align(Alignment.Center).size(30.dp), tint = Color.White.copy(alpha = 0.7f), fill = true)
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xBB000000)))))
                 Box(
                     Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(50))
@@ -692,7 +682,7 @@ private fun MiuixReplayCard(
                     Modifier.align(Alignment.Center).size(42.dp).clip(CircleShape).background(Color(0x88000000)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    MiuixIcon(if (primary) MiuixIcons.RotateLeft else MiuixIcons.Play, contentDescription = null, modifier = Modifier.size(22.dp), tint = Color.White)
+                    Icon(if (primary) "restart_alt" else "play_arrow", contentDescription = null, modifier = Modifier.size(24.dp), tint = Color.White, fill = true)
                 }
                 MiuixText(
                     fmt(v.dur),
