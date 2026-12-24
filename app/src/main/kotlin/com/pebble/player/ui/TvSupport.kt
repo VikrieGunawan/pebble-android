@@ -1,0 +1,126 @@
+package com.pebble.player.ui
+
+import android.app.ActivityManager
+import android.app.UiModeManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.pebble.player.data.Prefs
+
+/** Effective TV Mode state provided at the root of the Compose hierarchy. */
+val LocalTvMode = staticCompositionLocalOf { false }
+
+/** Effective Low-RAM optimization state (auto-enabled on <= ~1.5 GB RAM or system low-RAM flag). */
+val LocalLowRam = staticCompositionLocalOf { false }
+
+/** True when the device is detected as an Android TV / Google TV / Leanback device. */
+fun isAndroidTv(context: Context): Boolean {
+    val uiMode = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+    if (uiMode?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION) return true
+    val pm = context.packageManager
+    return pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+        pm.hasSystemFeature("android.software.leanback_only")
+}
+
+/** Total device RAM in megabytes (returns 0 if unavailable). */
+fun totalRamMb(context: Context): Int {
+    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return 0
+    val info = ActivityManager.MemoryInfo()
+    am.getMemoryInfo(info)
+    return (info.totalMem / (1024L * 1024L)).toInt()
+}
+
+/**
+ * True on low-RAM Android / TV devices (system low-RAM flag or <= 1.5 GB total RAM,
+ * which reliably catches all 1 GB RAM Android TV boxes and sticks).
+ */
+fun isLowRamDevice(context: Context): Boolean {
+    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
+    if (am.isLowRamDevice) return true
+    val info = ActivityManager.MemoryInfo()
+    am.getMemoryInfo(info)
+    return info.totalMem in 1L..1_610_612_736L
+}
+
+/** Resolve user preference (0 auto, 1 on, 2 off) into effective TV mode boolean. */
+fun resolveTvMode(context: Context, setting: Int): Boolean = when (setting) {
+    1 -> true
+    2 -> false
+    else -> isAndroidTv(context)
+}
+
+/** Resolve user preference (0 auto, 1 on, 2 off) into effective low-RAM optimization boolean. */
+fun resolveLowRam(context: Context, setting: Int): Boolean = when (setting) {
+    1 -> true
+    2 -> false
+    else -> isLowRamDevice(context)
+}
+
+/** Returns responsive minimum adaptive card width sized for 10-foot TV viewing (720p/1080p/4K). */
+fun tvCardMinWidth(prefs: Prefs): Dp = when (prefs.gridSize.coerceIn(0, 2)) {
+    0 -> 190.dp
+    2 -> 276.dp
+    else -> 228.dp
+}
+
+/** Adds safe overscan margin when running in TV mode so UI never clips on older TVs. */
+@Composable
+fun Modifier.tvOverscanSafe(horizontal: Dp = 20.dp, vertical: Dp = 10.dp): Modifier =
+    if (LocalTvMode.current) this.padding(horizontal = horizontal, vertical = vertical) else this
+
+/**
+ * Draws a crisp D-pad / remote focus ring when focused.
+ * On low-RAM devices, scaling animation is disabled to avoid extra GPU layer allocations.
+ * On touch phones with no focus, this draws nothing.
+ */
+fun Modifier.tvFocusRing(
+    shape: Shape = RoundedCornerShape(24.dp),
+    focusedColor: Color = Color.Unspecified,
+    focusedWidth: Dp = 3.dp,
+    scaleOnFocus: Float = 1.03f,
+): Modifier = composed {
+    val tv = LocalTvMode.current
+    val lowRam = LocalLowRam.current
+    val primary = if (focusedColor == Color.Unspecified) MaterialTheme.colorScheme.primary else focusedColor
+    var focused by remember { mutableStateOf(false) }
+    val ringColor by animateColorAsState(
+        targetValue = if (focused) primary else Color.Transparent,
+        animationSpec = tween(if (lowRam) 0 else 120),
+        label = "tvRingColor",
+    )
+    val sc by animateFloatAsState(
+        targetValue = if (focused && tv && !lowRam) scaleOnFocus else 1f,
+        animationSpec = tween(if (lowRam) 0 else 120),
+        label = "tvRingScale",
+    )
+    this
+        .onFocusChanged { focused = it.isFocused || it.hasFocus }
+        .graphicsLayer {
+            if (sc != 1f) {
+                scaleX = sc
+                scaleY = sc
+            }
+        }
+        .then(if (ringColor.alpha > 0f) Modifier.border(focusedWidth, ringColor, shape) else Modifier)
+}

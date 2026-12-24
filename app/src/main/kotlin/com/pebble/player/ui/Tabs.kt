@@ -103,7 +103,7 @@ private fun StatPill(icon: String, text: String) {
 private fun HeroCard(v: Video, prog: Prog?, label: String, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val bmp = rememberThumb(v)
-    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(32.dp)).background(cs.surfaceContainerHigh).clickable(onClick = onClick)) {
+    Box(Modifier.fillMaxWidth().tvFocusRing(RoundedCornerShape(32.dp)).aspectRatio(16f / 9f).clip(RoundedCornerShape(32.dp)).background(cs.surfaceContainerHigh).clickable(onClick = onClick)) {
         bmp?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))))
         Column(Modifier.align(Alignment.BottomStart).padding(start = 18.dp, bottom = 18.dp, end = 86.dp)) {
@@ -122,7 +122,7 @@ private fun HeroCard(v: Video, prog: Prog?, label: String, onClick: () -> Unit) 
 @Composable
 private fun FolderCard(name: String, count: Int, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Column(Modifier.width(150.dp).clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainer).clickable(onClick = onClick).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.width(if (LocalTvMode.current) 184.dp else 150.dp).tvFocusRing(RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainer).clickable(onClick = onClick).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.size(40.dp).clip(CircleShape).background(cs.primaryContainer), contentAlignment = Alignment.Center) { Icon("folder", null, Modifier.size(22.dp), tint = cs.onPrimaryContainer) }
         Column {
             Text(name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -133,8 +133,9 @@ private fun FolderCard(name: String, count: Int, onClick: () -> Unit) {
 
 @Composable
 private fun VideoRow(list: List<Video>, prefs: Prefs, play: (Video) -> Unit) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(list, key = { it.id }) { v -> VideoCard(v, prefs, false, Modifier.width(210.dp)) { play(v) } }
+    val cardW = if (LocalTvMode.current) 248.dp else 210.dp
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(if (LocalTvMode.current) 16.dp else 12.dp)) {
+        items(list, key = { it.id }) { v -> VideoCard(v, prefs, false, Modifier.width(cardW)) { play(v) } }
     }
 }
 
@@ -143,7 +144,7 @@ private fun VideoRow(list: List<Video>, prefs: Prefs, play: (Video) -> Unit) {
 @Composable
 private fun ActionTile(icon: String, title: String, sub: String, filled: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Column(modifier.clip(RoundedCornerShape(26.dp)).background(MaterialTheme.colorScheme.surfaceContainer).clickable(onClick = onClick).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(modifier.tvFocusRing(RoundedCornerShape(26.dp)).clip(RoundedCornerShape(26.dp)).background(MaterialTheme.colorScheme.surfaceContainer).clickable(onClick = onClick).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         IconTile(icon, 46.dp, filled)
         Column { Text(title, fontWeight = FontWeight.ExtraBold); Text(sub, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
     }

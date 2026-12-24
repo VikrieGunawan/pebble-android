@@ -52,6 +52,8 @@ data class Prefs(
     val vset: String = "",         // per-video settings (subtitle file, subtitle style)
     val lang: String = "",         // "" = follow the phone, otherwise a language code
     val uiStyle: Int = 0,          // 0 material 3, 1 miuix
+    val tvMode: Int = 0,           // 0 auto (detect Android TV), 1 on, 2 off
+    val lowRamMode: Int = 0,       // 0 auto (<= 1.5 GB RAM), 1 on, 2 off
 )
 
 object K {
@@ -88,12 +90,17 @@ object K {
     val vset = stringPreferencesKey("vset")
     val lang = stringPreferencesKey("lang")
     val uiStyle = intPreferencesKey("uistyle")
+    val tvMode = intPreferencesKey("tvmode")
+    val lowRamMode = intPreferencesKey("lowrammode")
 }
 
 class Store(context: Context) {
     private val ds = context.applicationContext.ds
-    /** Phones default to List, tablets (smallest width >= 600dp) to Grid. */
-    private val defLayout = if (context.resources.configuration.smallestScreenWidthDp >= 600) 0 else 1
+    /** Phones default to List, tablets and Android TV default to Grid. */
+    private val isTvDevice = (context.getSystemService(Context.UI_MODE_SERVICE) as? android.app.UiModeManager)
+        ?.currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION ||
+        context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    private val defLayout = if (isTvDevice || context.resources.configuration.smallestScreenWidthDp >= 600) 0 else 1
 
     val prefs: Flow<Prefs> = ds.data.map { p ->
         Prefs(
@@ -123,6 +130,8 @@ class Store(context: Context) {
             tabAnim = p[K.tabAnim] ?: 0,
             lang = p[K.lang] ?: "",
             uiStyle = p[K.uiStyle] ?: 0,
+            tvMode = p[K.tvMode] ?: 0,
+            lowRamMode = p[K.lowRamMode] ?: 0,
             profile = Profile(p[K.pName] ?: "", p[K.pEmoji] ?: "", p[K.pColor] ?: 0, p[K.pPhoto] ?: ""),
             blacklist = p[K.bl] ?: emptySet(),
             favs = p[K.favs] ?: emptySet(),
@@ -177,7 +186,7 @@ class Store(context: Context) {
     suspend fun resetSettings() = ds.edit {
         val keys = listOf<Preferences.Key<*>>(
             K.theme, K.dyn, K.accent, K.layout, K.sort, K.autoplay, K.autoNext, K.upSecs, K.resume, K.autoFs,
-            K.skip, K.speed, K.fit, K.orient, K.onLost, K.wake, K.autoPip, K.bgPlay, K.amoled, K.gridSize, K.tabAnim, K.holdSpeed, K.uiStyle,
+            K.skip, K.speed, K.fit, K.orient, K.onLost, K.wake, K.autoPip, K.bgPlay, K.amoled, K.gridSize, K.tabAnim, K.holdSpeed, K.uiStyle, K.tvMode, K.lowRamMode,
         )
         keys.forEach { k -> it.remove(k) }
     }

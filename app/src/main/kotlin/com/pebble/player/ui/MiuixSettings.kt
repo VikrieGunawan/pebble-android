@@ -374,7 +374,13 @@ private fun MiuixAppearancePage(prefs: Prefs, store: Store) {
     val scope = rememberCoroutineScope()
     val mc = MiuixTheme.colorScheme
     fun <T> put(k: Preferences.Key<T>, v: T) { scope.launch { store.put(k, v) } }
-    val dynOk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val ctx = LocalContext.current
+    val tvDetected = remember { isAndroidTv(ctx) }
+    val ramMb = remember { totalRamMb(ctx) }
+    val lowRamActive = resolveLowRam(ctx, prefs.lowRamMode)
+    val tvActive = resolveTvMode(ctx, prefs.tvMode)
+    val showTvSection = tvDetected || prefs.tvMode != 0 || prefs.lowRamMode != 0
+    val dynOk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !tvActive
     val useDyn = dynOk && prefs.dynamic
     val dark = when (prefs.theme) { 1 -> false; 2 -> true; else -> androidx.compose.foundation.isSystemInDarkTheme() }
     val themes = listOf(t("System"), t("Light"), t("Dark"))
@@ -387,6 +393,63 @@ private fun MiuixAppearancePage(prefs: Prefs, store: Store) {
         MiuixStatTile("contrast", themes[prefs.theme.coerceIn(0, 2)], t("Theme"), Modifier.weight(1f))
         MiuixStatTile("palette", colorName, t("Colors"), Modifier.weight(1f))
         MiuixStatTile(if (prefs.layout == 0) "grid_view" else "view_list", if (prefs.layout == 0) t("Grid") else t("List"), t("Layout"), Modifier.weight(1f))
+    }
+
+    if (showTvSection) {
+        MiuixSmallTitle(t("TV Mode").uppercase())
+        MiuixCard(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                MiuixFilledBadge("tv", mc.primary, 36)
+                Column(Modifier.weight(1f)) {
+                    MiuixText(
+                        if (tvDetected) t("Android TV detected") else t("TV Mode"),
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp,
+                        color = mc.onSurface,
+                    )
+                    MiuixText(
+                        buildString {
+                            if (ramMb > 0) append("RAM ${ramMb} MB · ")
+                            append(if (lowRamActive) t("Low-RAM optimization active") else t("Standard memory profile"))
+                        },
+                        fontSize = 12.sp,
+                        color = mc.onSurfaceVariantSummary,
+                    )
+                }
+                MiuixText(
+                    if (tvActive) "ON" else "OFF",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (tvActive) mc.onPrimary else mc.onSurfaceVariantSummary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (tvActive) mc.primary else mc.surfaceContainerHigh)
+                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                )
+            }
+            MiuixDivider(Modifier.padding(start = 60.dp, end = 16.dp))
+            MiuixDropdownPreference(
+                items = listOf(t("Auto"), t("On"), t("Off")),
+                selectedIndex = prefs.tvMode.coerceIn(0, 2),
+                title = t("TV Mode"),
+                summary = t("Remote-friendly layout, D-pad focus highlights, and safe overscan margins."),
+                startAction = { MiuixFilledBadge("tv", Color(0xFF3482FF)) },
+                onSelectedIndexChange = { put(K.tvMode, it) },
+            )
+            MiuixDivider(Modifier.padding(start = 60.dp, end = 16.dp))
+            MiuixDropdownPreference(
+                items = listOf(t("Auto"), t("On"), t("Off")),
+                selectedIndex = prefs.lowRamMode.coerceIn(0, 2),
+                title = t("Low-RAM mode"),
+                summary = t("Optimized for 1 GB RAM: smaller RGB565 thumbnails, tight cache, and capped video buffer."),
+                startAction = { MiuixFilledBadge("memory", Color(0xFF18A979)) },
+                onSelectedIndexChange = { put(K.lowRamMode, it) },
+            )
+        }
     }
 
     MiuixSmallTitle(t("UI Style").uppercase())

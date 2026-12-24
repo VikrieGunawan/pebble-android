@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+
+    <!-- Dark gradient background optimized for Android/Google TV home screen -->
+    <path android:pathData="M0,0H320V180H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="0"
+                android:startY="0"
+                android:endX="320"
+                android:endY="180"
+                android:type="linear">
+                <item android:color="#1A1328" android:offset="0" />
+                <item android:color="#100D18" android:offset="0.6" />
+                <item android:color="#231412" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Soft warm ambient glow behind the mark -->
+    <path android:pathData="M62,90m-68,0a68,68 0,1 1,136 0a68,68 0,1 1,-136 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="62"
+                android:centerY="90"
+                android:gradientRadius="68"
+                android:type="radial">
+                <item android:color="#44E8502B" android:offset="0" />
+                <item android:color="#00E8502B" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Rounded pebble emblem -->
+    <path android:pathData="M48,50H84A24,24 0,0 1,108 74V106A24,24 0,0 1,84 130H48A24,24 0,0 1,24 106V74A24,24 0,0 1,48 50Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="24"
+                android:startY="50"
+                android:endX="108"
+                android:endY="130"
+                android:type="linear">
+                <item android:color="#FF7A4D" android:offset="0" />
+                <item android:color="#E8502B" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Play triangle inside emblem -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M56,72C56,69.8 58.4,68.4 60.3,69.5L83.8,83.5C85.7,84.6 85.7,87.4 83.8,88.5L60.3,102.5C58.4,103.6 56,102.2 56,100Z" />
+
+    <!-- Minimal geometric wordmark bars (P E B B L E accent motif) -->
+    <!-- P -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M132,68H146A10,10 0,0 1,156 78V80A10,10 0,0 1,146 90H140V106H132Z M140,75V83H145A4,4 0,0 0,149 79A4,4 0,0 0,145 75Z" />
+    <!-- E -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M164,68H186V75H172V83H184V90H172V99H186V106H164Z" />
+    <!-- B -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M194,68H208A9,9 0,0 1,217 77C217,80.5 215,83.5 212,85C216,86.5 218.5,89.8 218.5,94A11.5,11.5 0,0 1,207 106H194Z M202,75V82H207A3.5,3.5 0,0 0,207 75Z M202,89V99H207.5A4.8,4.8 0,0 0,207.5 89Z" />
+    <!-- B -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M226,68H240A9,9 0,0 1,249 77C249,80.5 247,83.5 244,85C248,86.5 250.5,89.8 250.5,94A11.5,11.5 0,0 1,239 106H226Z M234,75V82H239A3.5,3.5 0,0 0,239 75Z M234,89V99H239.5A4.8,4.8 0,0 0,239.5 89Z" />
+    <!-- L -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M258,68H266V99H279V106H258Z" />
+    <!-- E -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M284,68H304V75H292V83H302V90H292V99H304V106H284Z" />
+
+    <!-- Subtle TV player pill line underneath wordmark -->
+    <path
+        android:fillColor="#66FFFFFF"
+        android:pathData="M132,118H212A3,3 0,0 1,212 124H132A3,3 0,0 1,132 118Z" />
+    <path
+        android:fillColor="#E8502B"
+        android:pathData="M132,118H170A3,3 0,0 1,170 124H132A3,3 0,0 1,132 118Z" />
+</vector>

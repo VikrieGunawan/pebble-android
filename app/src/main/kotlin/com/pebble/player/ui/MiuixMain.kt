@@ -98,6 +98,7 @@ private fun fmtLongMiuix(ms: Long): String {
 @Composable
 private fun miuixGridColumns(prefs: Prefs): GridCells = when {
     prefs.layout == 1 -> GridCells.Fixed(1)
+    LocalTvMode.current -> GridCells.Adaptive(tvCardMinWidth(prefs))
     isPhoneScreen() -> GridCells.Fixed(phoneCols(prefs))
     else -> GridCells.Adaptive(when (prefs.gridSize) { 0 -> 150.dp; 2 -> 240.dp; else -> 190.dp })
 }
@@ -232,12 +233,8 @@ internal fun MiuixMainShell(
                         !granted -> MiuixPermissionPrompt(onAskPerm)
                         !scanned -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { MiuixLoading() }
                         else -> {
-                            val pullState = rememberMiuixPullState()
-                            MiuixPullToRefresh(
-                                isRefreshing = refreshing,
-                                onRefresh = onRefresh,
-                                pullToRefreshState = pullState,
-                            ) {
+                            val isTv = LocalTvMode.current
+                            val tabBody: @Composable () -> Unit = {
                                 when (curTab) {
                                     0 -> MiuixHomeTab(prefs, visible, onRefresh, onPlay, onTab, onOpenFolder, homeScroll)
                                     1 -> MiuixLibraryTab(prefs, store, visible, libFolder, libTrail, onOpenFolder, query, onPlay)
@@ -250,6 +247,17 @@ internal fun MiuixMainShell(
                                         onPlay = onPlay,
                                     )
                                 }
+                            }
+                            if (isTv) {
+                                Box(Modifier.fillMaxSize().tvOverscanSafe()) { tabBody() }
+                            } else {
+                                val pullState = rememberMiuixPullState()
+                                MiuixPullToRefresh(
+                                    isRefreshing = refreshing,
+                                    onRefresh = onRefresh,
+                                    pullToRefreshState = pullState,
+                                    content = tabBody,
+                                )
                             }
                         }
                     }
@@ -377,7 +385,7 @@ private fun MiuixHomeTab(
 
         val heroBmp = rememberThumb(hero)
         val heroProg = prefs.progress[hero.uri.toString()]
-        MiuixCard(Modifier.fillMaxWidth(), cornerRadius = 20.dp, onClick = { onPlay(hero, videos) }) {
+        MiuixCard(Modifier.fillMaxWidth().tvFocusRing(RoundedCornerShape(20.dp)), cornerRadius = 20.dp, onClick = { onPlay(hero, videos) }) {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color(0xFF141418))) {
                 heroBmp?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))))
@@ -732,7 +740,7 @@ private fun MiuixVideoCard(v: Video, prefs: Prefs, modifier: Modifier, onClick: 
     val bmp = rememberThumb(v)
     val pr = prefs.progress[v.uri.toString()]
     val f = if (pr != null && pr.dur > 0) (pr.pos.toFloat() / pr.dur).coerceIn(0f, 1f) else 0f
-    MiuixCard(modifier, cornerRadius = 16.dp, onClick = onClick) {
+    MiuixCard(modifier.tvFocusRing(RoundedCornerShape(16.dp)), cornerRadius = 16.dp, onClick = onClick) {
         Column {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color(0xFF141418))) {
                 bmp?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
@@ -768,7 +776,7 @@ private fun MiuixVideoRow(v: Video, prefs: Prefs, onClick: () -> Unit) {
     val bmp = rememberThumb(v)
     val pr = prefs.progress[v.uri.toString()]
     val f = if (pr != null && pr.dur > 0) (pr.pos.toFloat() / pr.dur).coerceIn(0f, 1f) else 0f
-    MiuixCard(Modifier.fillMaxWidth(), cornerRadius = 16.dp, onClick = onClick) {
+    MiuixCard(Modifier.fillMaxWidth().tvFocusRing(RoundedCornerShape(16.dp)), cornerRadius = 16.dp, onClick = onClick) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.width(104.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(Color(0xFF141418))) {
                 bmp?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }

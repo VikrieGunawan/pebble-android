@@ -34,6 +34,16 @@ data class Video(
 
 class MediaRepo(private val c: Context) {
 
+    @Volatile var lowRam: Boolean = detectLowRam(c)
+
+    private fun detectLowRam(ctx: Context): Boolean {
+        val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager ?: return false
+        if (am.isLowRamDevice) return true
+        val info = android.app.ActivityManager.MemoryInfo()
+        am.getMemoryInfo(info)
+        return info.totalMem in 1L..1_610_612_736L
+    }
+
     suspend fun scan(): List<Video> = withContext(Dispatchers.IO) {
         val out = ArrayList<Video>()
         val col = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
@@ -97,11 +107,12 @@ class MediaRepo(private val c: Context) {
             c.getExternalFilesDirs(null).forEach { f -> f?.path?.substringBefore("/Android")?.let { roots.putIfAbsent(it, File(it)) } }
             val exts = setOf("mp4", "mkv", "webm", "avi", "mov", "3gp", "m4v", "flv", "wmv", "ts", "mpg", "mpeg", "mts", "m2ts")
             val found = ArrayList<String>()
+            val maxScan = if (lowRam) 200 else 500
             for (r in roots.values) {
                 r.walkTopDown()
                     .onEnter { dir -> dir == r || (!dir.name.startsWith(".") && dir.name != "Android" && !File(dir, ".nomedia").exists()) }
                     .filter { it.isFile && it.extension.lowercase() in exts && it.path !in known }
-                    .take(500 - found.size)
+                    .take((maxScan - found.size).coerceAtLeast(0))
                     .forEach { found += it.path }
             }
             if (found.isEmpty()) return@withContext 0
@@ -118,26 +129,69 @@ class MediaRepo(private val c: Context) {
     /** A user-chosen cover image for this video (saved in the app's own folder). */
     fun coverFile(id: Long) = java.io.File(c.filesDir, "covers/$id.jpg")
 
+    private fun decodeFileSafe(path: String, maxW: Int, rgb565: Boolean): Bitmap? = try {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(path, bounds)
+        var sample = 1
+        if (bounds.outWidth > maxW) {
+            val half = bounds.outWidth / 2
+            while (half / sample >= maxW) sample *= 2
+        }
+        val opts = android.graphics.BitmapFactory.Options().apply {
+            inSampleSize = sample
+            if (rgb565) inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        android.graphics.BitmapFactory.decodeFile(path, opts)
+    } catch (_: OutOfMemoryError) {
+        null
+    } catch (_: Exception) {
+        null
+    }
+
     fun thumb(v: Video): Bitmap? {
+        val lr = lowRam
+        val tw = if (lr) 256 else 480
+        val th = if (lr) 144 else 270
         val f = coverFile(v.id)
-        if (f.exists()) android.graphics.BitmapFactory.decodeFile(f.path)?.let { return it }
+        if (f.exists()) decodeFileSafe(f.path, tw, lr)?.let { return it }
         val d = java.io.File(c.cacheDir, "thumbs/${v.id}.jpg")
-        if (d.exists()) android.graphics.BitmapFactory.decodeFile(d.path)?.let { return it }
-        val b = fromFile(v) ?: try { c.contentResolver.loadThumbnail(v.uri, Size(480, 270), null) } catch (e: Exception) { null }
-        if (b != null) try { d.parentFile?.mkdirs(); java.io.FileOutputStream(d).use { b.compress(Bitmap.CompressFormat.JPEG, 85, it) } } catch (_: Exception) { d.delete() }
+        if (d.exists()) decodeFileSafe(d.path, tw, lr)?.let { return it }
+        val b = fromFile(v, tw, lr) ?: try { c.contentResolver.loadThumbnail(v.uri, Size(tw, th), null) } catch (_: Exception) { null }
+        if (b != null) try {
+            d.parentFile?.mkdirs()
+            java.io.FileOutputStream(d).use { b.compress(Bitmap.CompressFormat.JPEG, if (lr) 70 else 85, it) }
+        } catch (_: Exception) { d.delete() }
         return b
     }
 
     /** A cover stored inside the file (e.g. a YouTube download) is used as it is; any other video gets the picture a third of the way in. */
-    private fun fromFile(v: Video): Bitmap? {
-        fun small(b: Bitmap) = if (b.width > 480) Bitmap.createScaledBitmap(b, 480, (b.height * 480f / b.width).toInt().coerceAtLeast(1), true) else b
+    private fun fromFile(v: Video, maxW: Int, rgb565: Boolean): Bitmap? {
+        fun small(b: Bitmap): Bitmap {
+            val scaled = if (b.width > maxW) Bitmap.createScaledBitmap(b, maxW, (b.height * maxW.toFloat() / b.width).toInt().coerceAtLeast(1), true) else b
+            return if (rgb565 && scaled.config != Bitmap.Config.RGB_565) {
+                val c565 = scaled.copy(Bitmap.Config.RGB_565, false)
+                if (c565 != null) {
+                    if (scaled !== b) scaled.recycle()
+                    b.recycle()
+                    c565
+                } else scaled
+            } else {
+                if (scaled !== b) b.recycle()
+                scaled
+            }
+        }
         val r = android.media.MediaMetadataRetriever()
         return try {
             r.setDataSource(c, v.uri)
-            r.embeddedPicture?.let { d -> android.graphics.BitmapFactory.decodeByteArray(d, 0, d.size)?.let { return small(it) } }
+            r.embeddedPicture?.let { d ->
+                val opts = android.graphics.BitmapFactory.Options().apply {
+                    if (rgb565) inPreferredConfig = Bitmap.Config.RGB_565
+                }
+                android.graphics.BitmapFactory.decodeByteArray(d, 0, d.size, opts)?.let { return small(it) }
+            }
             val ms = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: v.dur
             r.getFrameAtTime(ms * 1000L * 33 / 100, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { small(it) }
-        } catch (_: Exception) { null } finally { try { r.release() } catch (_: Exception) { } }
+        } catch (_: OutOfMemoryError) { null } catch (_: Exception) { null } finally { try { r.release() } catch (_: Exception) { } }
     }
 
     /** A video opened from outside the app (Intent.ACTION_VIEW). */

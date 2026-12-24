@@ -238,14 +238,20 @@ fun VideoCollection(
 ) {
     val folderMenu = LocalFolderMenu.current
     val row = prefs.layout == 1
-    val phone = isPhoneScreen()
+    val isTv = LocalTvMode.current
+    val phone = isPhoneScreen() && !isTv
     val cols = phoneCols(prefs)
     LazyVerticalGrid(
         state = state,
-        columns = if (row) GridCells.Fixed(1) else if (phone) GridCells.Fixed(cols) else GridCells.Adaptive(listOf(136, 168, 220)[prefs.gridSize.coerceIn(0, 2)].dp),
+        columns = when {
+            row -> GridCells.Fixed(1)
+            isTv -> GridCells.Adaptive(tvCardMinWidth(prefs))
+            phone -> GridCells.Fixed(cols)
+            else -> GridCells.Adaptive(listOf(136, 168, 220)[prefs.gridSize.coerceIn(0, 2)].dp)
+        },
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (isTv) 16.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isTv) 16.dp else 12.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) { header() }
@@ -297,14 +303,14 @@ fun FolderTile(name: String, count: Int, row: Boolean, modifier: Modifier, onMor
                     Icon("more_vert", t("Folder menu"), Modifier.size(22.dp), tint = cs.onSurfaceVariant)
                 }
             }
-            if (r) Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick)) {
+            if (r) Box(Modifier.fillMaxWidth().tvFocusRing(RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick)) {
                 bg()
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     IconTile("folder", 52.dp, modifier = sh("fi-$name", 1f, false))
                     Column(Modifier.weight(1f)) { title(); sub() }
                     if (onMore != null) more() else Icon("chevron_right", null, Modifier.size(22.dp), tint = cs.onSurfaceVariant)
                 }
-            } else Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick)) {
+            } else Box(Modifier.fillMaxWidth().tvFocusRing(RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick)) {
                 bg()
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
@@ -402,7 +408,8 @@ fun VideoCard(v: Video, prefs: Prefs, row: Boolean, modifier: Modifier, onClick:
     val prog = prefs.progress[v.uri.toString()]
     val fav = v.uri.toString() in prefs.favs
     val bmp = rememberThumb(v)
-    val t = animateFloatAsState(if (row) 0f else 1f, tween(MORPH_MS, easing = FastOutSlowInEasing), label = "morph")
+    val lowRam = LocalLowRam.current
+    val t = animateFloatAsState(if (row) 0f else 1f, tween(if (lowRam) 0 else MORPH_MS, easing = FastOutSlowInEasing), label = "morph")
     val shape = RoundedCornerShape(24.dp)
     Layout(
         content = {
@@ -426,11 +433,11 @@ fun VideoCard(v: Video, prefs: Prefs, row: Boolean, modifier: Modifier, onClick:
                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(cs.primaryContainer).padding(horizontal = 8.dp, vertical = 3.dp))
                 if (v.size > 0) Text(fmtSize(v.size), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
             }
-            Box(Modifier.layoutId("more").clip(CircleShape).clickable { menu(v) }, contentAlignment = Alignment.Center) {
+            Box(Modifier.layoutId("more").tvFocusRing(CircleShape, focusedWidth = 2.dp).clip(CircleShape).clickable { menu(v) }, contentAlignment = Alignment.Center) {
                 Icon("more_vert", t("More"), Modifier.size(22.dp), tint = cs.onSurfaceVariant)
             }
         },
-        modifier = modifier.fillMaxWidth().clip(shape).clickable(onClick = onClick),
+        modifier = modifier.fillMaxWidth().tvFocusRing(shape).clip(shape).clickable(onClick = onClick),
     ) { ms, c ->
         val w = c.maxWidth
         val k = t.value // 0 = list, 1 = grid (read here: only re-measures while animating)

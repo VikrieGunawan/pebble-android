@@ -98,10 +98,23 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun PebbleRoot(app: PebbleApp, openUri: Uri?, onOpenConsumed: () -> Unit) {
+    val ctx = LocalContext.current
     val prefs by app.store.prefs.collectAsStateWithLifecycle(Prefs())
     Lang.sel = prefs.lang
+    val tvMode = remember(prefs.tvMode) { resolveTvMode(ctx, prefs.tvMode) }
+    val lowRam = remember(prefs.lowRamMode) { resolveLowRam(ctx, prefs.lowRamMode) }
+    val useDynamic = prefs.dynamic && !tvMode
+    LaunchedEffect(lowRam) {
+        ThumbCache.configure(lowRam)
+        app.media.lowRam = lowRam
+    }
     var clearing by remember { mutableStateOf(false) }
-    CompositionLocalProvider(LocalApp provides app, LocalUiStyle provides prefs.uiStyle) {
+    CompositionLocalProvider(
+        LocalApp provides app,
+        LocalUiStyle provides prefs.uiStyle,
+        LocalTvMode provides tvMode,
+        LocalLowRam provides lowRam,
+    ) {
         val body: @Composable () -> Unit = {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Crossfade(
@@ -111,6 +124,7 @@ fun PebbleRoot(app: PebbleApp, openUri: Uri?, onOpenConsumed: () -> Unit) {
                         !prefs.onboarded -> 2
                         else -> 3
                     },
+                    animationSpec = tween(if (lowRam) 80 else 300),
                     label = "root",
                 ) { s ->
                     when (s) {
@@ -123,9 +137,9 @@ fun PebbleRoot(app: PebbleApp, openUri: Uri?, onOpenConsumed: () -> Unit) {
             }
         }
         if (prefs.uiStyle == 1) {
-            PebbleMiuixTheme(prefs.theme, prefs.dynamic, Color(prefs.accent), prefs.amoled, body)
+            PebbleMiuixTheme(prefs.theme, useDynamic, Color(prefs.accent), prefs.amoled, body)
         } else {
-            PebbleTheme(prefs.theme, prefs.dynamic, Color(prefs.accent), prefs.amoled, body)
+            PebbleTheme(prefs.theme, useDynamic, Color(prefs.accent), prefs.amoled, body)
         }
     }
 }
@@ -209,7 +223,9 @@ private fun MainFlow(app: PebbleApp, prefs: Prefs, openUri: Uri?, onOpenConsumed
 
     Box(Modifier.fillMaxSize()) {
         val cfg = androidx.compose.ui.platform.LocalConfiguration.current
-        val wide = (cfg.screenWidthDp >= 744 && cfg.screenHeightDp >= 560) || cfg.screenWidthDp > cfg.screenHeightDp
+        val isTv = LocalTvMode.current
+        val isLowRam = LocalLowRam.current
+        val wide = isTv || (cfg.screenWidthDp >= 744 && cfg.screenHeightDp >= 560) || cfg.screenWidthDp > cfg.screenHeightDp
         val dark = when (prefs.theme) { 1 -> false; 2 -> true; else -> androidx.compose.foundation.isSystemInDarkTheme() }
         // clock, battery and notification icons: dark on light theme, light on dark theme (the player hides the bars itself)
         val barView = androidx.compose.ui.platform.LocalView.current
@@ -296,7 +312,7 @@ private fun MainFlow(app: PebbleApp, prefs: Prefs, openUri: Uri?, onOpenConsumed
                 if (pagerVisible) Box(Modifier.fillMaxSize().graphicsLayer { translationX = -sp.value * size.width }) {
                     // Tabs sit side by side; switching slides the strip and the tabs in between pass by.
                     TabPager(
-                        tab = if (tab == 4) lastTab else tab, count = 4, onTab = { tab = it }, active = tab != 4, fade = prefs.tabAnim == 0,
+                        tab = if (tab == 4) lastTab else tab, count = 4, onTab = { tab = it }, active = tab != 4, fade = prefs.tabAnim == 0 || isLowRam,
                         inFolder = tab == 1 && !libFolder.isNullOrBlank(),
                         onFolderUp = {
                             val segs = libFolder?.split('/')?.filter { it.isNotBlank() } ?: emptyList()
@@ -307,15 +323,21 @@ private fun MainFlow(app: PebbleApp, prefs: Prefs, openUri: Uri?, onOpenConsumed
                             PermissionPrompt { ask.launch(needPerm()) }
                         } else if (!scanned) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(56.dp)) }
-                        } else PullPage(refreshing, { refresh() }) { when (t) {
-                            0 -> HomeTab(prefs, visible, { refresh() }, ::play, { tab = it }, openFolder, homeScroll)
-                            1 -> LibraryTab(prefs, app.store, visible, libFolder, libTrail, openFolder, query, ::play) { k -> libGrids.getOrPut(k) { LazyGridState() } }
-                            2 -> FavoritesTab(prefs, app.store, visible.filter { it.uri.toString() in prefs.favs }, ::play, favGrid)
-                            else -> {
-                                val l = visible.filter { it.uri.toString() in prefs.progress }.sortedByDescending { prefs.progress[it.uri.toString()]?.ts ?: 0L }
-                                HistoryTab(prefs, app.store, l, ::play, histGrid)
+                        } else {
+                            val tabBody: @Composable () -> Unit = {
+                                when (t) {
+                                    0 -> HomeTab(prefs, visible, { refresh() }, ::play, { tab = it }, openFolder, homeScroll)
+                                    1 -> LibraryTab(prefs, app.store, visible, libFolder, libTrail, openFolder, query, ::play) { k -> libGrids.getOrPut(k) { LazyGridState() } }
+                                    2 -> FavoritesTab(prefs, app.store, visible.filter { it.uri.toString() in prefs.favs }, ::play, favGrid)
+                                    else -> {
+                                        val l = visible.filter { it.uri.toString() in prefs.progress }.sortedByDescending { prefs.progress[it.uri.toString()]?.ts ?: 0L }
+                                        HistoryTab(prefs, app.store, l, ::play, histGrid)
+                                    }
+                                }
                             }
-                        } }
+                            if (isTv) Box(Modifier.fillMaxSize().tvOverscanSafe()) { tabBody() }
+                            else PullPage(refreshing, { refresh() }, tabBody)
+                        }
                     }
                 }
                 if (settingsVisible) Box(Modifier.fillMaxSize().graphicsLayer { translationX = (1f - sp.value) * size.width }) {

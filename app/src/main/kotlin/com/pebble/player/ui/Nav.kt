@@ -78,7 +78,7 @@ private fun NavButton(icon: String, label: String, selected: Boolean, pillW: Dp,
     val txt by animateColorAsState(if (selected) cs.onSurface else cs.onSurfaceVariant, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "navtxt")
     val bg by animateColorAsState(if (selected) cs.primaryContainer else Color.Transparent, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "navbg")
     Column(
-        modifier.clip(RoundedCornerShape(18.dp)).clickable(interactionSource = src, indication = null, onClick = onClick).padding(4.dp),
+        modifier.tvFocusRing(RoundedCornerShape(18.dp), focusedWidth = 2.5.dp).clip(RoundedCornerShape(18.dp)).clickable(interactionSource = src, indication = null, onClick = onClick).padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Box(Modifier.graphicsLayer { scaleX = sc; scaleY = sc }.size(pillW, pillH).clip(RoundedCornerShape(pillH / 2)).background(bg), contentAlignment = Alignment.Center) {
@@ -156,7 +156,7 @@ fun PebbleTopBar(
     fun roundBtn(icon: String, on: Boolean, label: String, onClick: () -> Unit) {
         val tint by animateColorAsState(if (on) cs.primary else cs.onSurfaceVariant, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "tb")
         val bg by animateColorAsState(if (on) cs.primaryContainer else Color.Transparent, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "tbbg")
-        Box(Modifier.size(42.dp).clip(CircleShape).background(bg).clickable(onClick = onClick), contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(22.dp), tint = tint) }
+        Box(Modifier.size(42.dp).tvFocusRing(CircleShape, focusedWidth = 2.5.dp).clip(CircleShape).background(bg).clickable(onClick = onClick), contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(22.dp), tint = tint) }
     }
     var focused by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val border by animateColorAsState(if (focused) cs.primary else cs.outlineVariant, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "sb")
@@ -190,7 +190,7 @@ fun PebbleTopBar(
                     roundBtn("settings", settingsOn, t("Settings"), onSettings)
                 }
                 Spacer(Modifier.width(10.dp))
-                Avatar(profile, 42.dp, Modifier.clickable(onClick = onProfile))
+                Avatar(profile, 42.dp, Modifier.tvFocusRing(CircleShape, focusedWidth = 2.5.dp).clickable(onClick = onProfile))
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -204,7 +204,7 @@ fun PebbleTopBar(
                     roundBtn("settings", settingsOn, t("Settings"), onSettings)
                 }
                 Spacer(Modifier.width(10.dp))
-                Avatar(profile, 42.dp, Modifier.clickable(onClick = onProfile))
+                Avatar(profile, 42.dp, Modifier.tvFocusRing(CircleShape, focusedWidth = 2.5.dp).clickable(onClick = onProfile))
             }
             searchField(Modifier.fillMaxWidth())
         }

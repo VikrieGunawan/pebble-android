@@ -77,7 +77,19 @@ import java.util.Calendar
 val LocalApp = staticCompositionLocalOf<PebbleApp> { error("PebbleApp not provided") }
 
 object ThumbCache {
-    private val c = LruCache<Long, ImageBitmap>(120)
+    private const val NORMAL_MAX = 120
+    private const val LOW_RAM_MAX = 24
+    private val c = LruCache<Long, ImageBitmap>(NORMAL_MAX)
+    @Volatile var lowRam: Boolean = false
+        private set
+
+    fun configure(isLowRam: Boolean) {
+        if (lowRam == isLowRam) return
+        lowRam = isLowRam
+        c.resize(if (isLowRam) LOW_RAM_MAX else NORMAL_MAX)
+        if (isLowRam) c.evictAll()
+    }
+
     fun get(id: Long): ImageBitmap? = c.get(id)
     fun put(id: Long, b: ImageBitmap) { c.put(id, b) }
     fun clear() = c.evictAll()

@@ -355,6 +355,7 @@ internal fun MiuixPlayerControls(
             Box(
                 modifier = Modifier
                     .size(62.dp)
+                    .tvFocusRing(RoundedCornerShape(playCorner.coerceAtLeast(16.dp)), focusedWidth = 3.dp)
                     .clip(RoundedCornerShape(playCorner.coerceAtLeast(16.dp)))
                     .background(mc.primary)
                     .clickable(onClick = onPlayPauseOrReplay)
@@ -1369,6 +1370,7 @@ private fun MiuixRoundControl(
     Box(
         modifier = modifier
             .size(size)
+            .tvFocusRing(CircleShape, focusedWidth = 2.5.dp)
             .clip(CircleShape)
             .background(bg)
             .then(if (border.alpha > 0f) Modifier.border(0.75.dp, border, CircleShape) else Modifier)
@@ -1400,6 +1402,7 @@ private fun MiuixToolButton(
     Box(
         modifier = Modifier
             .size(38.dp)
+            .tvFocusRing(RoundedCornerShape(13.dp), focusedWidth = 2.5.dp)
             .clip(RoundedCornerShape(13.dp))
             .background(bg)
             .clickable(onClick = onClick)

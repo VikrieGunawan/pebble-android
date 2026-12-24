@@ -78,6 +78,8 @@ data class Cat(val id: String, val icon: String, val title: String, val sub: Str
 /** Every individual setting, so the search box finds them all (not just the page names). */
 internal data class Hit(val page: String, val icon: String, val title: String, val sub: String)
 internal val HITS get() = listOf(
+    Hit("appearance", "tv", t("TV Mode"), "Android TV, Google TV, D-pad, Remote"),
+    Hit("appearance", "memory", t("Low-RAM mode"), "1 GB RAM, memory optimization, thumbnails"),
     Hit("appearance", "view_comfy", t("UI Style"), "Material 3, MIUIX, HyperOS, Experimental"),
     Hit("appearance", "contrast", t("Mode"), t("Follow the phone, or always use light or dark theme")),
     Hit("appearance", "dark_mode", t("Pure black dark mode"), t("A true black AMOLED background")),
@@ -119,6 +121,8 @@ fun SettingsScreen(prefs: Prefs, store: Store, all: List<Video>, onRescan: () ->
 
     var page by remember { mutableStateOf<String?>(null) }
     val cs = MaterialTheme.colorScheme
+    val ctx = LocalContext.current
+    val tvDetected = remember { isAndroidTv(ctx) }
     val land = androidx.compose.ui.platform.LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
     val cats = listOf(
         Cat("playback", "play_circle", t("Playback"), t("Autoplay, skipping and controls")),
@@ -162,12 +166,23 @@ fun SettingsScreen(prefs: Prefs, store: Store, all: List<Video>, onRescan: () ->
         }
         if (p == null) {
             val shown = cats.filter { query.isBlank() || it.title.contains(query, true) || it.sub.contains(query, true) }
-            val hits = if (query.isBlank()) emptyList() else HITS.filter { it.title.contains(query, true) || it.sub.contains(query, true) }.map { if (it.icon.startsWith("skip_f:")) it.copy(icon = "skip_f:${prefs.skip}") else it }
+            val hits = if (query.isBlank()) emptyList() else HITS.filter {
+                (it.icon != "tv" && it.icon != "memory" || tvDetected || prefs.tvMode != 0 || prefs.lowRamMode != 0) &&
+                    (it.title.contains(query, true) || it.sub.contains(query, true))
+            }.map { if (it.icon.startsWith("skip_f:")) it.copy(icon = "skip_f:${prefs.skip}") else it }
             if (shown.isEmpty() && hits.isEmpty()) EmptyCard("info", t("No results"), t("Try another word."))
             shown.chunked(2).forEach { r ->
                 Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     r.forEach { c ->
-                        Column(Modifier.weight(1f).clip(RoundedCornerShape(26.dp)).background(MaterialTheme.colorScheme.surfaceContainer).clickable { page = c.id }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Column(
+                            Modifier.weight(1f)
+                                .tvFocusRing(RoundedCornerShape(26.dp))
+                                .clip(RoundedCornerShape(26.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .clickable { page = c.id }
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
                             IconTile(c.icon, 46.dp, filled = true)
                             Column { Text(c.title, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(c.sub, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                         }

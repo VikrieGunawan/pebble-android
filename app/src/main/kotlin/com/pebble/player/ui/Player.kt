@@ -53,7 +53,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -220,7 +223,10 @@ object PipHook { var enter: (() -> Unit)? = null }
 fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, onClose: () -> Unit, onSelect: (Video) -> Unit) {
     PLIGHT = MaterialTheme.colorScheme.background.luminance() > 0.5f
     val isMiuix = LocalUiStyle.current == 1
+    val isTv = LocalTvMode.current
+    val isLowRam = LocalLowRam.current
     val ctx = LocalContext.current
+    val hasPip = remember(ctx) { ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE) }
     val act = remember { ctx.activity() }
     // floating window (picture-in-picture): subtitles must shrink or they cover the picture
     var inPip by remember { mutableStateOf(act?.isInPictureInPictureMode == true) }
@@ -278,13 +284,21 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
     val curShuffle by rememberUpdatedState(shuffle)
 
     val player = remember(video.id) {
-        ExoPlayer.Builder(ctx)
+        val builder = ExoPlayer.Builder(ctx)
             .setSeekBackIncrementMs(prefs.skip * 1000L)
             .setSeekForwardIncrementMs(prefs.skip * 1000L)
             .setHandleAudioBecomingNoisy(prefs.onLost == 0)
             .setWakeMode(if (prefs.bgPlay) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NONE)
             .setAudioAttributes(androidx.media3.common.AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
-            .build()
+        if (isLowRam) {
+            val lc = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                .setBufferDurationsMs(10_000, 20_000, 1_500, 3_000)
+                .setTargetBufferBytes(8 * 1024 * 1024)
+                .setPrioritizeTimeOverSizeThresholds(false)
+                .build()
+            builder.setLoadControl(lc)
+        }
+        builder.build()
     }
 
     val curPlayer by rememberUpdatedState(player)
@@ -439,7 +453,8 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
         onDispose { v?.viewTreeObserver?.removeOnWindowFocusChangeListener(l) }
     }
 
-    LaunchedEffect(orient, vSize, prefs.autoFs) {
+    LaunchedEffect(orient, vSize, prefs.autoFs, isTv) {
+        if (isTv) return@LaunchedEffect
         act?.requestedOrientation = when {
             orient == 1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
             orient == 2 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -462,14 +477,16 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
         }
     }
 
-    LaunchedEffect(player) {
+    LaunchedEffect(player, isLowRam) {
         var n = 0
+        val stepMs = if (isLowRam) 500L else 250L
         while (true) {
             pos = player.currentPosition
             nowMs = SystemClock.elapsedRealtime()
             if (player.duration > 0) dur = player.duration
-            if (++n % 20 == 0 && player.isPlaying && dur > 0) store.saveProgress(uriStr, pos, dur)
-            delay(250)
+            val saveEvery = if (isLowRam) 12 else 20
+            if (++n % saveEvery == 0 && player.isPlaying && dur > 0) store.saveProgress(uriStr, pos, dur)
+            delay(stepMs)
         }
     }
 
@@ -489,8 +506,11 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
         }
     }
     var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(show, tick, isPlaying, panel, scrub) {
-        if (show && isPlaying && scrub == null) { delay(3200); show = false }
+    LaunchedEffect(show, tick, isPlaying, panel, scrub, isTv) {
+        if (show && isPlaying && scrub == null && panel == null) {
+            delay(if (isTv) 5500L else 3200L)
+            show = false
+        }
     }
     BackHandler(panel != null) { panel = null }
 
@@ -560,21 +580,22 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
         return b.build()
     }
     fun enterPip() {
+        if (!hasPip) { pebbleToast(ctx, t("Picture-in-picture isn't available")); return }
         try {
             show = false; panel = null
             act?.enterPictureInPictureMode(pipParams())
         } catch (_: Exception) { pebbleToast(ctx, t("Picture-in-picture isn't available")) }
     }
-    LaunchedEffect(isPlaying, prev, next, vSize, prefs.autoPip) { runCatching { act?.setPictureInPictureParams(pipParams()) } }
+    LaunchedEffect(isPlaying, prev, next, vSize, prefs.autoPip, hasPip) { if (hasPip) runCatching { act?.setPictureInPictureParams(pipParams()) } }
     val autoPipNow by rememberUpdatedState(prefs.autoPip)
-    DisposableEffect(player) {
+    DisposableEffect(player, hasPip) {
         // Android 10-11: enter from onUserLeaveHint; 12+ uses auto-enter set in pipParams()
         PipHook.enter = {
-            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S && autoPipNow && player.isPlaying && act?.isInPictureInPictureMode == false) enterPip()
+            if (hasPip && android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S && autoPipNow && player.isPlaying && act?.isInPictureInPictureMode == false) enterPip()
         }
         onDispose {
             PipHook.enter = null
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) runCatching { act?.setPictureInPictureParams(android.app.PictureInPictureParams.Builder().setAutoEnterEnabled(false).build()) }
+            if (hasPip && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) runCatching { act?.setPictureInPictureParams(android.app.PictureInPictureParams.Builder().setAutoEnterEnabled(false).build()) }
         }
     }
     fun go(v: Video?) { if (v != null) onSelect(v) }
@@ -590,7 +611,65 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
     val cutPad = WindowInsets.displayCutout.asPaddingValues()
     val rightInset = cutPad.calculateRightPadding(LocalLayoutDirection.current)
     val sideInset = maxOf(cutPad.calculateLeftPadding(LocalLayoutDirection.current), cutPad.calculateRightPadding(LocalLayoutDirection.current))
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+    val playerFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(ready, show, panel) {
+        if (!show && panel == null && ready) runCatching { playerFocus.requestFocus() }
+    }
+    BoxWithConstraints(
+        Modifier.fillMaxSize()
+            .background(Color.Black)
+            .focusRequester(playerFocus)
+            .focusable()
+            .onPreviewKeyEvent { ev ->
+                if (ev.nativeKeyEvent.action != android.view.KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+                val code = ev.nativeKeyEvent.keyCode
+                val step = curPrefs.skip * 1000L
+                val total = if (player.duration > 0) player.duration else Long.MAX_VALUE
+                when (code) {
+                    android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                        if (player.isPlaying) player.pause() else player.play()
+                        playFlash = player.playWhenReady; playN++; tick++
+                        true
+                    }
+                    android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> { player.play(); playFlash = true; playN++; tick++; true }
+                    android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> { player.pause(); playFlash = false; playN++; tick++; true }
+                    android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> { pickNext()?.let { go(it) }; true }
+                    android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { prev?.let { go(it) }; true }
+                    android.view.KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                        player.seekTo((player.currentPosition - step).coerceAtLeast(0L))
+                        seekFlash = "r−${curPrefs.skip}s"; seekN++; tick++
+                        true
+                    }
+                    android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                        player.seekTo((player.currentPosition + step).coerceAtMost(total))
+                        seekFlash = "f+${curPrefs.skip}s"; seekN++; tick++
+                        true
+                    }
+                    android.view.KeyEvent.KEYCODE_DPAD_LEFT -> if (!show && panel == null) {
+                        player.seekTo((player.currentPosition - step).coerceAtLeast(0L))
+                        seekFlash = "r−${curPrefs.skip}s"; seekN++; tick++
+                        true
+                    } else { tick++; false }
+                    android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> if (!show && panel == null) {
+                        player.seekTo((player.currentPosition + step).coerceAtMost(total))
+                        seekFlash = "f+${curPrefs.skip}s"; seekN++; tick++
+                        true
+                    } else { tick++; false }
+                    android.view.KeyEvent.KEYCODE_DPAD_UP,
+                    android.view.KeyEvent.KEYCODE_DPAD_DOWN -> if (!show && panel == null) {
+                        show = true; tick++; true
+                    } else { tick++; false }
+                    android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+                    android.view.KeyEvent.KEYCODE_ENTER -> if (!show && panel == null) {
+                        val will = !player.playWhenReady
+                        if (will) player.play() else player.pause()
+                        playFlash = will; playN++; show = true; tick++
+                        true
+                    } else { tick++; false }
+                    else -> false
+                }
+            },
+    ) {
         val land = maxWidth > maxHeight
         val endPad by animateDpAsState(if (land && panel != null) 300.dp else 0.dp, label = "endPad")
         val effFit = if (ratio > 0f && fit == 0) 1 else fit
@@ -1090,7 +1169,7 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
 @Composable
 internal fun PBtn(icon: String, desc: String, size: Dp, modifier: Modifier = Modifier, enabled: Boolean = true, bg: Color = Color.Transparent, tint: Color = pFg, onClick: () -> Unit) {
     Box(
-        modifier.size(size).clip(CircleShape).background(bg).clickable(enabled = enabled, onClick = onClick),
+        modifier.size(size).tvFocusRing(CircleShape, focusedWidth = 2.5.dp).clip(CircleShape).background(bg).clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, desc, Modifier.size(size * 0.52f), tint = tint.copy(alpha = if (enabled) 1f else 0.35f)) }
 }
@@ -1098,7 +1177,7 @@ internal fun PBtn(icon: String, desc: String, size: Dp, modifier: Modifier = Mod
 @Composable
 internal fun IBtn(icon: String, desc: String, on: Boolean, badge: String? = null, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Box(Modifier.size(38.dp).clip(CircleShape).background(if (on) cs.primary else Color.Transparent).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(38.dp).tvFocusRing(CircleShape, focusedWidth = 2.5.dp).clip(CircleShape).background(if (on) cs.primary else Color.Transparent).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, desc, Modifier.size(21.dp), tint = if (on) cs.onPrimary else pFg)
         if (badge != null) Text(badge, Modifier.align(Alignment.BottomEnd).padding(end = 1.dp, bottom = 2.dp), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, color = if (on) cs.onPrimary else pFg)
     }
@@ -1275,14 +1354,16 @@ internal fun audioKind(d: AudioDeviceInfo): String = when {
 @Composable
 private fun Scrubber(playing: Boolean, value: () -> Float, onChange: (Float) -> Unit, onFinish: (Float) -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
+    val lowRam = LocalLowRam.current
     var w by remember { mutableFloatStateOf(1f) }
     var last by remember { mutableFloatStateOf(0f) }
     var drag by remember { mutableStateOf(false) }
     val handleW by animateDpAsState(if (drag) 2.dp else 4.dp, label = "handleW")
-    val amp by animateFloatAsState(if (playing && !drag) 1f else 0f, spring(stiffness = Spring.StiffnessMediumLow), label = "wave")
+    val amp by animateFloatAsState(if (playing && !drag && !lowRam) 1f else 0f, spring(stiffness = Spring.StiffnessMediumLow), label = "wave")
     var phase by remember { mutableFloatStateOf(0f) }
-    // the wave keeps moving while its amplitude shrinks, then stops once it is flat
-    LaunchedEffect(playing, drag) {
+    // On low-RAM devices, skip the per-frame wave loop to keep playback silky smooth
+    LaunchedEffect(playing, drag, lowRam) {
+        if (lowRam) return@LaunchedEffect
         var t0 = 0L
         while ((playing && !drag) || amp > 0.005f) { withFrameNanos { n -> if (t0 != 0L) phase += (n - t0) / 1e9f * 6f; t0 = n } }
     }

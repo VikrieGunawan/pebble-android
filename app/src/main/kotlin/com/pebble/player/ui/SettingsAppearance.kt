@@ -49,7 +49,13 @@ import kotlinx.coroutines.launch
 fun AppearancePage(prefs: Prefs, store: Store) {
     val scope = rememberCoroutineScope()
     fun <T> put(k: Preferences.Key<T>, v: T) { scope.launch { store.put(k, v) } }
-    val dynOk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val tvDetected = remember { isAndroidTv(ctx) }
+    val ramMb = remember { totalRamMb(ctx) }
+    val lowRamActive = resolveLowRam(ctx, prefs.lowRamMode)
+    val tvActive = resolveTvMode(ctx, prefs.tvMode)
+    val showTvSection = tvDetected || prefs.tvMode != 0 || prefs.lowRamMode != 0
+    val dynOk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !tvActive
     val useDyn = dynOk && prefs.dynamic
     val dark = when (prefs.theme) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
     val themes = listOf(t("System"), t("Light"), t("Dark"))
@@ -60,6 +66,44 @@ fun AppearancePage(prefs: Prefs, store: Store) {
             PlayStat("contrast", themes[prefs.theme.coerceIn(0, 2)], t("Theme"), Modifier.weight(1f))
             PlayStat("palette", colorName, t("Colors"), Modifier.weight(1f))
             PlayStat(if (prefs.layout == 0) "grid_view" else "view_list", if (prefs.layout == 0) t("Grid") else t("List"), t("Layout"), Modifier.weight(1f))
+        }
+
+        if (showTvSection) {
+            SectionLabel("tv", t("TV Mode"))
+            PlayCard {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Badge("tv", tvActive)
+                    Column(Modifier.weight(1f)) {
+                        Text(if (tvDetected) t("Android TV detected") else t("TV Mode"), fontWeight = FontWeight.ExtraBold)
+                        Text(
+                            buildString {
+                                if (ramMb > 0) append("RAM ${ramMb} MB · ")
+                                append(if (lowRamActive) t("Low-RAM optimization active") else t("Standard memory profile"))
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        if (tvActive) "ON" else "OFF",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (tvActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (tvActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            TileChoiceCard(
+                "tv", t("TV Mode"), t("Remote-friendly layout, D-pad focus highlights, and safe overscan margins."),
+                listOf("devices", "tv", "smartphone"), listOf(t("Auto"), t("On"), t("Off")), prefs.tvMode.coerceIn(0, 2),
+            ) { put(K.tvMode, it) }
+            TileChoiceCard(
+                "memory", t("Low-RAM mode"), t("Optimized for 1 GB RAM: smaller RGB565 thumbnails, tight cache, and capped video buffer."),
+                listOf("bolt", "memory", "high_quality"), listOf(t("Auto"), t("On"), t("Off")), prefs.lowRamMode.coerceIn(0, 2),
+            ) { put(K.lowRamMode, it) }
         }
 
         SectionLabel("tune", t("UI Style"))
@@ -184,7 +228,13 @@ internal fun TileChoiceCard(
                 val fg by animateColorAsState(if (on) cs.onPrimary else cs.onSurfaceVariant, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "tcFg")
                 val badge = badges[i]
                 Column(
-                    Modifier.weight(1f).alpha(if (i in disabled) 0.35f else 1f).clip(RoundedCornerShape(20.dp)).background(bg).clickable(enabled = i !in disabled) { onSelect(i) }.padding(vertical = 14.dp, horizontal = 4.dp),
+                    Modifier.weight(1f)
+                        .alpha(if (i in disabled) 0.35f else 1f)
+                        .tvFocusRing(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(bg)
+                        .clickable(enabled = i !in disabled) { onSelect(i) }
+                        .padding(vertical = 14.dp, horizontal = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Icon(icons[i], null, Modifier.size(26.dp), tint = fg)
