@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -31,20 +32,35 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun CrashScreen(report: String, onContinue: () -> Unit) {
     val ctx = LocalContext.current
+    val tv = isAndroidTv(ctx)
     MaterialTheme {
         Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                Modifier
+                    .safeDrawingPadding()
+                    .padding(horizontal = if (tv) 32.dp else 16.dp, vertical = if (tv) 20.dp else 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text("Pebble closed unexpectedly", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text("Copy this report and send it so the problem can be fixed.", style = MaterialTheme.typography.bodyMedium)
                 SelectionContainer(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
                     Text(report.take(6000), fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button({
-                        (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Pebble crash", report))
-                        Toast.makeText(ctx, "Copied", Toast.LENGTH_SHORT).show()
-                    }) { Text("Copy") }
-                    OutlinedButton(onContinue) { Text("Continue") }
+                    Button(
+                        onClick = {
+                            runCatching {
+                                (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                                    .setPrimaryClip(ClipData.newPlainText("Pebble crash", report))
+                                Toast.makeText(ctx, "Copied", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.tvFocusRing(RoundedCornerShape(24.dp)),
+                    ) { Text("Copy") }
+                    OutlinedButton(
+                        onClick = onContinue,
+                        modifier = Modifier.tvFocusRing(RoundedCornerShape(24.dp)),
+                    ) { Text("Continue") }
                 }
             }
         }

@@ -13,20 +13,30 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.annotation.RequiresApi
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import com.pebble.player.ui.CrashScreen
 import com.pebble.player.ui.PebbleRoot
+
+@RequiresApi(Build.VERSION_CODES.S)
+private object Api31Config {
+    fun wrap(base: Context): Context {
+        val w = base.resources.configuration.fontWeightAdjustment
+        return if (w != Configuration.FONT_WEIGHT_ADJUSTMENT_UNDEFINED && w > 100) {
+            val o = Configuration()
+            o.fontWeightAdjustment = 100
+            base.createConfigurationContext(o)
+        } else base
+    }
+}
 
 class MainActivity : ComponentActivity() {
     private var openUri by mutableStateOf<Uri?>(null)
 
-    // System "Bold text" would add +300 to every weight; cap it. Only this one field is overridden, so rotation and size changes still update.
+    // System "Bold text" (Android 12+) would add +300 to every weight; cap it without affecting older Android versions.
     override fun attachBaseContext(newBase: Context) {
-        val w = newBase.resources.configuration.fontWeightAdjustment
-        if (Build.VERSION.SDK_INT >= 31 && w != Configuration.FONT_WEIGHT_ADJUSTMENT_UNDEFINED && w > 100) {
-            val o = Configuration()
-            o.fontWeightAdjustment = 100
-            super.attachBaseContext(newBase.createConfigurationContext(o))
-        } else super.attachBaseContext(newBase)
+        val wrapped = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Api31Config.wrap(newBase) else newBase
+        super.attachBaseContext(wrapped)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -35,8 +45,26 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         openUri = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data
         val app = application as PebbleApp
-        setContent { PebbleRoot(app, openUri) { openUri = null } }
+        val savedCrash = runCatching {
+            app.crashFile.takeIf { it.exists() }?.readText()?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+        setContent {
+            var crashReport by rememberCrashState(savedCrash)
+            val report = crashReport
+            if (report != null) {
+                CrashScreen(report) {
+                    runCatching { app.crashFile.delete() }
+                    crashReport = null
+                }
+            } else {
+                PebbleRoot(app, openUri) { openUri = null }
+            }
+        }
     }
+
+    @androidx.compose.runtime.Composable
+    private fun rememberCrashState(initial: String?) =
+        androidx.compose.runtime.remember { mutableStateOf(initial) }
 
     // leaving the app while a video plays: float it (Android 12+ does this itself via auto-enter)
     override fun onUserLeaveHint() {
