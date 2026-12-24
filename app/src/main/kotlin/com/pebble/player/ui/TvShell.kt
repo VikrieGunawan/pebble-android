@@ -1,0 +1,854 @@
+package com.pebble.player.ui
+
+import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.pebble.player.data.Prefs
+import com.pebble.player.data.Prog
+import com.pebble.player.data.Store
+import com.pebble.player.data.Video
+
+private data class TvNavItem(val id: Int, val icon: String, val label: String)
+
+private val TV_NAV_ITEMS
+    get() = listOf(
+        TvNavItem(5, "search", t("Search")),
+        TvNavItem(0, "home", t("Home")),
+        TvNavItem(1, "video_library", t("Library")),
+        TvNavItem(2, "favorite", t("Favorites")),
+        TvNavItem(3, "history", t("History")),
+        TvNavItem(4, "settings", t("Settings")),
+    )
+
+/**
+ * Full Leanback Android TV / Google TV shell.
+ * Replaces the phone/tablet top bar and rail with an auto-expanding dark TV sidebar,
+ * edge-to-edge cinematic hero showcase, horizontal carousels, OK-to-type TV search,
+ * and two-pane TV settings.
+ */
+@Composable
+fun TvShell(
+    prefs: Prefs,
+    store: Store,
+    all: List<Video>,
+    visible: List<Video>,
+    tab: Int,
+    onTab: (Int) -> Unit,
+    libFolder: String?,
+    onOpenFolder: (String?) -> Unit,
+    query: String,
+    onQuery: (String) -> Unit,
+    granted: Boolean,
+    scanned: Boolean,
+    onRefresh: () -> Unit,
+    onAskPerm: () -> Unit,
+    onProfile: () -> Unit,
+    onPlay: (Video, List<Video>) -> Unit,
+    onClearAll: () -> Unit,
+    favGrid: LazyGridState,
+    histGrid: LazyGridState,
+    libGridFor: @Composable (String) -> LazyGridState,
+) {
+    val lowRam = LocalLowRam.current
+    var sidebarExpanded by remember { mutableStateOf(false) }
+
+    BackHandler(tab != 0) {
+        if (tab == 1 && !libFolder.isNullOrBlank()) {
+            val segs = libFolder.split('/').filter { it.isNotBlank() }
+            onOpenFolder(if (segs.size <= 1) null else segs.dropLast(1).joinToString("/") + "/")
+        } else {
+            onTab(0)
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0A0812)),
+    ) {
+        // Content viewport sits behind the expandable TV sidebar with collapsed left inset.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(start = 76.dp),
+        ) {
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = {
+                    if (lowRam) {
+                        fadeIn(tween(80)) togetherWith fadeOut(tween(60))
+                    } else {
+                        (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                            slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 28 }) togetherWith
+                            fadeOut(tween(150))
+                    }
+                },
+                label = "tvScreen",
+            ) { curTab ->
+                when {
+                    curTab == 4 -> TvSettingsScreen(prefs, store, all, onRefresh, onClearAll)
+                    !granted -> TvPermissionPrompt(onAskPerm)
+                    !scanned -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(56.dp), color = MaterialTheme.colorScheme.primary, strokeWidth = 5.dp)
+                    }
+                    curTab == 0 -> TvHomeScreen(
+                        prefs = prefs,
+                        videos = visible,
+                        onRefresh = onRefresh,
+                        onPlay = onPlay,
+                        onOpenFolder = { f ->
+                            onOpenFolder(f)
+                            onTab(1)
+                        },
+                    )
+                    curTab == 1 -> TvLibraryScreen(
+                        prefs = prefs,
+                        store = store,
+                        videos = visible,
+                        folder = libFolder,
+                        onFolder = onOpenFolder,
+                        onPlay = onPlay,
+                        gridFor = libGridFor,
+                    )
+                    curTab == 2 -> TvFavoritesScreen(
+                        prefs = prefs,
+                        store = store,
+                        favs = visible.filter { it.uri.toString() in prefs.favs },
+                        onPlay = onPlay,
+                        grid = favGrid,
+                    )
+                    curTab == 3 -> {
+                        val list = visible
+                            .filter { it.uri.toString() in prefs.progress }
+                            .sortedByDescending { prefs.progress[it.uri.toString()]?.ts ?: 0L }
+                        TvHistoryScreen(prefs, store, list, onPlay, histGrid)
+                    }
+                    else -> TvSearchScreen(
+                        prefs = prefs,
+                        videos = visible,
+                        query = query,
+                        onQuery = onQuery,
+                        onPlay = onPlay,
+                    )
+                }
+            }
+        }
+
+        // Smooth dim scrim right behind the sidebar when expanded via D-pad focus.
+        val scrimAlpha by animateFloatAsState(
+            targetValue = if (sidebarExpanded) 0.55f else 0f,
+            animationSpec = tween(if (lowRam) 0 else 200),
+            label = "tvSideScrim",
+        )
+        if (scrimAlpha > 0.01f) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            0f to Color.Black.copy(alpha = scrimAlpha * 1.4f),
+                            0.45f to Color.Black.copy(alpha = scrimAlpha * 0.5f),
+                            1f to Color.Transparent,
+                        ),
+                    ),
+            )
+        }
+
+        // Auto-expanding Leanback Left Navigation Sidebar using exact in-app icons.
+        TvSidebar(
+            activeTab = tab,
+            profile = prefs.profile,
+            expanded = sidebarExpanded,
+            onExpandedChange = { sidebarExpanded = it },
+            onSelectTab = onTab,
+            onProfile = onProfile,
+        )
+    }
+}
+
+@Composable
+private fun TvSidebar(
+    activeTab: Int,
+    profile: com.pebble.player.data.Profile,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    onSelectTab: (Int) -> Unit,
+    onProfile: () -> Unit,
+) {
+    val lowRam = LocalLowRam.current
+    val accent = MaterialTheme.colorScheme.primary
+    val width by animateDpAsState(
+        targetValue = if (expanded) 244.dp else 76.dp,
+        animationSpec = if (lowRam) tween(0) else spring(dampingRatio = 0.82f, stiffness = 360f),
+        label = "tvSidebarW",
+    )
+    val labelAlpha by animateFloatAsState(
+        targetValue = if (expanded) 1f else 0f,
+        animationSpec = tween(if (lowRam) 0 else 180),
+        label = "tvSidebarLabelA",
+    )
+
+    Column(
+        Modifier
+            .width(width)
+            .fillMaxHeight()
+            .onFocusChanged { onExpandedChange(it.hasFocus || it.isFocused) }
+            .background(
+                Brush.horizontalGradient(
+                    listOf(
+                        Color(0xFF0E0B18).copy(alpha = if (expanded) 0.96f else 0.86f),
+                        Color(0xFF0E0B18).copy(alpha = if (expanded) 0.88f else 0.56f),
+                    ),
+                ),
+            )
+            .padding(vertical = 22.dp, horizontal = 14.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        // Brand header using the exact Pebble StaticMark app icon.
+        Row(
+            Modifier.fillMaxWidth().padding(start = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            StaticMark(38.dp)
+            if (expanded) {
+                Text(
+                    "Pebble",
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier.graphicsLayer { alpha = labelAlpha },
+                )
+            }
+        }
+
+        // Primary vertical TV navigation list.
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            TV_NAV_ITEMS.forEach { item ->
+                val selected = activeTab == item.id
+                var focused by remember { mutableStateOf(false) }
+                val bg by animateColorAsState(
+                    targetValue = when {
+                        focused -> Color.White
+                        selected -> accent.copy(alpha = 0.24f)
+                        else -> Color.Transparent
+                    },
+                    animationSpec = tween(if (lowRam) 0 else 140),
+                    label = "tvNavBg",
+                )
+                val fg by animateColorAsState(
+                    targetValue = when {
+                        focused -> Color(0xFF0D0B14)
+                        selected -> accent
+                        else -> Color.White.copy(alpha = 0.72f)
+                    },
+                    animationSpec = tween(if (lowRam) 0 else 140),
+                    label = "tvNavFg",
+                )
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .onFocusChanged { focused = it.isFocused || it.hasFocus }
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(bg)
+                        .clickable { onSelectTab(item.id) }
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Icon(item.icon, item.label, Modifier.size(24.dp), tint = fg)
+                    if (expanded) {
+                        Text(
+                            item.label,
+                            color = fg,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.graphicsLayer { alpha = labelAlpha },
+                        )
+                    }
+                }
+            }
+        }
+
+        // Profile button at bottom using the app's exact Avatar composable.
+        var profFocused by remember { mutableStateOf(false) }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .onFocusChanged { profFocused = it.isFocused || it.hasFocus }
+                .clip(RoundedCornerShape(24.dp))
+                .background(if (profFocused) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+                .border(if (profFocused) 2.dp else 0.dp, if (profFocused) Color.White else Color.Transparent, RoundedCornerShape(24.dp))
+                .clickable(onClick = onProfile)
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Avatar(profile, 32.dp)
+            if (expanded) {
+                Text(
+                    profile.name.ifBlank { t("Your profile") },
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.graphicsLayer { alpha = labelAlpha },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvHomeScreen(
+    prefs: Prefs,
+    videos: List<Video>,
+    onRefresh: () -> Unit,
+    onPlay: (Video, List<Video>) -> Unit,
+    onOpenFolder: (String?) -> Unit,
+) {
+    val openMenu = LocalVideoMenu.current
+    val cont = remember(videos, prefs.progress) {
+        videos.filter { v -> prefs.progress[v.uri.toString()]?.let { it.dur > 0 && it.pos in 3000 until it.dur - 5000 } == true }
+            .sortedByDescending { prefs.progress[it.uri.toString()]?.ts ?: 0L }
+    }
+    val recent = remember(videos) { videos.sortedByDescending { it.added }.take(16) }
+    val favs = remember(videos, prefs.favs) { videos.filter { it.uri.toString() in prefs.favs } }
+    val folders = remember(videos) {
+        videos.groupingBy { it.path }.eachCount().entries.sortedByDescending { it.value }.take(12)
+    }
+
+    var focusedHero by remember { mutableStateOf<Video?>(null) }
+    val hero = focusedHero ?: cont.firstOrNull() ?: recent.firstOrNull()
+
+    if (videos.isEmpty() || hero == null) {
+        Box(Modifier.fillMaxSize().padding(48.dp), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Box(
+                    Modifier.size(84.dp).clip(RoundedCornerShape(26.dp)).background(Color.White.copy(alpha = 0.08f)),
+                    contentAlignment = Alignment.Center,
+                ) { Icon("movie", null, Modifier.size(42.dp), tint = MaterialTheme.colorScheme.primary) }
+                Text(t("No videos found"), style = MaterialTheme.typography.headlineMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                Text(t("Add videos to your phone, then tap Scan again."), color = Color.White.copy(alpha = 0.68f))
+                TvActionPill(t("Scan again"), "sync", primary = true, onClick = onRefresh)
+            }
+        }
+        return
+    }
+
+    val lowRam = LocalLowRam.current
+    val heroProg = prefs.progress[hero.uri.toString()]
+    val heroIsCont = heroProg != null && heroProg.dur > 0 && heroProg.pos in 3000 until heroProg.dur - 5000
+
+    Box(Modifier.fillMaxSize()) {
+        // Full-bleed cinematic Hero artwork backdrop that smoothly crossfades as focus moves!
+        Crossfade(
+            targetState = hero,
+            animationSpec = tween(if (lowRam) 80 else 420, easing = FastOutSlowInEasing),
+            label = "tvHeroBg",
+            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.68f),
+        ) { target ->
+            val bmp = rememberThumb(target)
+            Box(Modifier.fillMaxSize()) {
+                if (bmp != null) {
+                    Image(
+                        bmp,
+                        null,
+                        Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            Brush.linearGradient(
+                                listOf(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), Color(0xFF141122)),
+                            ),
+                        ),
+                    )
+                }
+                // Lush cinema scrims fading cleanly left and bottom into the dark canvas.
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.horizontalGradient(
+                            0f to Color(0xFF0A0812),
+                            0.38f to Color(0xFF0A0812).copy(alpha = 0.85f),
+                            0.74f to Color(0xFF0A0812).copy(alpha = 0.25f),
+                            1f to Color.Transparent,
+                        ),
+                    ),
+                )
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(
+                            0f to Color(0xFF0A0812).copy(alpha = 0.35f),
+                            0.55f to Color.Transparent,
+                            0.85f to Color(0xFF0A0812).copy(alpha = 0.82f),
+                            1f to Color(0xFF0A0812),
+                        ),
+                    ),
+                )
+            }
+        }
+
+        // Scrollable TV hero info + horizontal swimlanes.
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 28.dp, bottom = 44.dp),
+            verticalArrangement = Arrangement.spacedBy(26.dp),
+        ) {
+            item(key = "hero") {
+                Column(
+                    Modifier
+                        .fillMaxWidth(0.64f)
+                        .padding(start = 36.dp, end = 24.dp, top = 12.dp, bottom = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                (if (heroIsCont) t("Continue watching") else if (hero.uri.toString() in prefs.favs) t("Favorite") else t("Latest video")).uppercase(),
+                                color = MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 1.2.sp,
+                            )
+                        }
+                        if (prefs.profile.name.isNotBlank()) {
+                            Text(
+                                greeting() + ", ${prefs.profile.name}",
+                                color = Color.White.copy(alpha = 0.72f),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+
+                    Text(
+                        hero.name,
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (hero.res.isNotBlank()) TvMetaTag(hero.res)
+                        if (hero.dur > 0) TvMetaTag(fmt(hero.dur))
+                        if (hero.folder.isNotBlank()) TvMetaTag(hero.folder)
+                        if (hero.size > 0) TvMetaTag(fmtSize(hero.size))
+                    }
+
+                    if (heroIsCont && heroProg != null) {
+                        Row(
+                            Modifier.fillMaxWidth(0.68f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            LinearProgressIndicator(
+                                progress = { (heroProg.pos.toFloat() / heroProg.dur).coerceIn(0f, 1f) },
+                                modifier = Modifier.weight(1f).height(5.dp).clip(CircleShape),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = Color.White.copy(alpha = 0.22f),
+                                drawStopIndicator = {},
+                            )
+                            Text(
+                                "${fmt(heroProg.pos)} / ${fmt(heroProg.dur)}",
+                                color = Color.White.copy(alpha = 0.8f),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(4.dp))
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TvActionPill(
+                            text = if (heroIsCont) t("Resume") else t("Play"),
+                            icon = "play_arrow",
+                            primary = true,
+                            height = 50.dp,
+                        ) { onPlay(hero, videos) }
+                        TvActionPill(
+                            text = t("Shuffle"),
+                            icon = "shuffle",
+                            height = 50.dp,
+                        ) {
+                            val l = videos.shuffled()
+                            onPlay(l.first(), l)
+                        }
+                        TvActionPill(
+                            text = t("Scan again"),
+                            icon = "sync",
+                            height = 50.dp,
+                            onClick = onRefresh,
+                        )
+                        Box(
+                            Modifier
+                                .size(50.dp)
+                                .tvFocusRing(CircleShape, focusedColor = Color.White, focusedWidth = 2.5.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .clickable { openMenu(hero) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon("more_vert", t("More"), Modifier.size(22.dp), tint = Color.White)
+                        }
+                    }
+                }
+            }
+
+            if (cont.isNotEmpty()) {
+                item(key = "row_cont") {
+                    TvSwimlane(title = t("Continue watching"), icon = "history") {
+                        items(cont, key = { "c_${it.id}" }) { v ->
+                            TvVideoCard(
+                                v = v,
+                                prog = prefs.progress[v.uri.toString()],
+                                fav = v.uri.toString() in prefs.favs,
+                                width = 276.dp,
+                                onFocus = { focusedHero = v },
+                                onClick = { onPlay(v, cont) },
+                                onMenu = { openMenu(v) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(key = "row_recent") {
+                TvSwimlane(title = t("Recently added"), icon = "movie") {
+                    items(recent, key = { "r_${it.id}" }) { v ->
+                        TvVideoCard(
+                            v = v,
+                            prog = prefs.progress[v.uri.toString()],
+                            fav = v.uri.toString() in prefs.favs,
+                            width = 252.dp,
+                            onFocus = { focusedHero = v },
+                            onClick = { onPlay(v, recent) },
+                            onMenu = { openMenu(v) },
+                        )
+                    }
+                }
+            }
+
+            if (folders.isNotEmpty()) {
+                item(key = "row_folders") {
+                    TvSwimlane(title = t("Folders"), icon = "folder") {
+                        items(folders, key = { "f_${it.key}" }) { entry ->
+                            TvFolderTile(
+                                name = entry.key.trimEnd('/').substringAfterLast('/').ifBlank { t("Videos") },
+                                count = entry.value,
+                                onClick = { onOpenFolder(entry.key.ifBlank { null }) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (favs.isNotEmpty()) {
+                item(key = "row_favs") {
+                    TvSwimlane(title = t("Your favorites"), icon = "favorite") {
+                        items(favs, key = { "fav_${it.id}" }) { v ->
+                            TvVideoCard(
+                                v = v,
+                                prog = prefs.progress[v.uri.toString()],
+                                fav = true,
+                                width = 252.dp,
+                                onFocus = { focusedHero = v },
+                                onClick = { onPlay(v, favs) },
+                                onMenu = { openMenu(v) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TvMetaTag(text: String) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color.White.copy(alpha = 0.14f))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        Text(text, color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun TvSwimlane(
+    title: String,
+    icon: String,
+    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            Modifier.padding(start = 36.dp, end = 28.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(
+                title,
+                color = Color.White,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 36.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            content = content,
+        )
+    }
+}
+
+/** 16:9 widescreen leanback TV card with smooth D-pad focus zoom, glow border, and resume bar. */
+@Composable
+internal fun TvVideoCard(
+    v: Video,
+    prog: Prog?,
+    fav: Boolean,
+    width: Dp? = null,
+    onFocus: () -> Unit = {},
+    onClick: () -> Unit,
+    onMenu: () -> Unit = {},
+) {
+    val bmp = rememberThumb(v)
+    val lowRam = LocalLowRam.current
+    var focused by remember { mutableStateOf(false) }
+    val sc by animateFloatAsState(
+        targetValue = if (focused && !lowRam) 1.07f else 1f,
+        animationSpec = if (lowRam) tween(0) else spring(dampingRatio = 0.72f, stiffness = 400f),
+        label = "tvCardScale",
+    )
+    val borderCol by animateColorAsState(
+        targetValue = if (focused) Color.White else Color.White.copy(alpha = 0.08f),
+        animationSpec = tween(if (lowRam) 0 else 150),
+        label = "tvCardBorder",
+    )
+    val progressFrac = if (prog != null && prog.dur > 0) (prog.pos.toFloat() / prog.dur).coerceIn(0f, 1f) else 0f
+
+    Column(
+        modifier = (if (width != null) Modifier.width(width) else Modifier.fillMaxWidth())
+            .graphicsLayer {
+                scaleX = sc
+                scaleY = sc
+            }
+            .onFocusChanged {
+                val now = it.isFocused || it.hasFocus
+                if (now && !focused) onFocus()
+                focused = now
+            }
+            .onPreviewKeyEvent { ev ->
+                if (ev.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU) {
+                    onMenu()
+                    true
+                } else false
+            }
+            .combinedClickable(onClick = onClick, onLongClick = onMenu),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0xFF1A1628))
+                .border(if (focused) 3.dp else 1.dp, borderCol, RoundedCornerShape(18.dp)),
+        ) {
+            if (bmp != null) {
+                Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            } else {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon("movie", null, Modifier.size(32.dp), tint = Color.White.copy(alpha = 0.35f))
+                }
+            }
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.72f)),
+                ),
+            )
+            if (fav) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.56f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon("favorite", null, Modifier.size(16.dp), tint = Color(0xFFFF5C8A))
+                }
+            }
+            if (v.dur > 0) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 8.dp, bottom = if (progressFrac > 0.01f) 12.dp else 8.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                ) {
+                    Text(fmt(v.dur), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (progressFrac > 0.01f) {
+                LinearProgressIndicator(
+                    progress = { progressFrac },
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = Color.White.copy(alpha = 0.25f),
+                    drawStopIndicator = {},
+                )
+            }
+        }
+        Column(Modifier.padding(horizontal = 4.dp)) {
+            Text(
+                v.name,
+                color = if (focused) Color.White else Color.White.copy(alpha = 0.9f),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                listOfNotNull(v.res.takeIf { it.isNotBlank() }, v.folder.takeIf { it.isNotBlank() }).joinToString(" · "),
+                color = Color.White.copy(alpha = if (focused) 0.78f else 0.52f),
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun TvFolderTile(name: String, count: Int, onClick: () -> Unit) {
+    val lowRam = LocalLowRam.current
+    val accent = MaterialTheme.colorScheme.primary
+    var focused by remember { mutableStateOf(false) }
+    val sc by animateFloatAsState(
+        targetValue = if (focused && !lowRam) 1.06f else 1f,
+        animationSpec = if (lowRam) tween(0) else spring(dampingRatio = 0.74f, stiffness = 400f),
+        label = "tvFoldScale",
+    )
+    Row(
+        Modifier
+            .width(228.dp)
+            .graphicsLayer {
+                scaleX = sc
+                scaleY = sc
+            }
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (focused) Color.White else Color.White.copy(alpha = 0.08f))
+            .border(if (focused) 2.5.dp else 1.dp, if (focused) Color.White else Color.White.copy(alpha = 0.1f), RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(
+            Modifier
+                .size(46.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(if (focused) accent else accent.copy(alpha = 0.24f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon("folder", null, Modifier.size(24.dp), tint = if (focused) Color.White else accent)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                name,
+                color = if (focused) Color(0xFF0E0B18) else Color.White,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                videoCount(count),
+                color = if (focused) Color(0xFF3E3852) else Color.White.copy(alpha = 0.62f),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}

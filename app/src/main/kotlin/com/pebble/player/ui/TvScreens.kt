@@ -1,0 +1,642 @@
+package com.pebble.player.ui
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.pebble.player.data.K
+import com.pebble.player.data.Prefs
+import com.pebble.player.data.Store
+import com.pebble.player.data.Video
+import kotlinx.coroutines.launch
+
+@Composable
+private fun TvScreenHeader(
+    icon: String,
+    title: String,
+    subtitle: String,
+    actions: @Composable () -> Unit = {},
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 36.dp)
+            .padding(top = 28.dp, bottom = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Box(
+            Modifier
+                .size(52.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, Modifier.size(26.dp), tint = MaterialTheme.colorScheme.primary)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                color = Color.White,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                subtitle,
+                color = Color.White.copy(alpha = 0.65f),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            actions()
+        }
+    }
+}
+
+@Composable
+private fun TvChip(
+    label: String,
+    selected: Boolean,
+    icon: String? = null,
+    onClick: () -> Unit,
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val lowRam = LocalLowRam.current
+    var focused by remember { mutableStateOf(false) }
+    val bg by animateColorAsState(
+        targetValue = when {
+            focused -> Color.White
+            selected -> accent.copy(alpha = 0.28f)
+            else -> Color.White.copy(alpha = 0.08f)
+        },
+        animationSpec = tween(if (lowRam) 0 else 130),
+        label = "tvChipBg",
+    )
+    val fg by animateColorAsState(
+        targetValue = when {
+            focused -> Color(0xFF0E0B18)
+            selected -> accent
+            else -> Color.White.copy(alpha = 0.85f)
+        },
+        animationSpec = tween(if (lowRam) 0 else 130),
+        label = "tvChipFg",
+    )
+    Row(
+        Modifier
+            .height(42.dp)
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .clip(RoundedCornerShape(21.dp))
+            .background(bg)
+            .border(
+                width = if (focused) 2.dp else 1.dp,
+                color = if (focused) Color.White else if (selected) accent.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(21.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (icon != null) Icon(icon, null, Modifier.size(18.dp), tint = fg)
+        Text(label, color = fg, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+@Composable
+private fun TvEmptyState(icon: String, title: String, subtitle: String) {
+    Box(Modifier.fillMaxSize().padding(48.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(
+                Modifier.size(72.dp).clip(RoundedCornerShape(22.dp)).background(Color.White.copy(alpha = 0.08f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, null, Modifier.size(34.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+            Text(title, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+/**
+ * Dedicated Android TV Search screen.
+ * Navigating onto the search bar with the remote NEVER triggers the keyboard automatically;
+ * users must explicitly press OK/Enter to type.
+ */
+@Composable
+fun TvSearchScreen(
+    prefs: Prefs,
+    videos: List<Video>,
+    query: String,
+    onQuery: (String) -> Unit,
+    onPlay: (Video, List<Video>) -> Unit,
+) {
+    val openMenu = LocalVideoMenu.current
+    var filterTag by remember { mutableStateOf("all") }
+    val resolutions = remember(videos) {
+        videos.map { it.res }.filter { it.isNotBlank() }.distinct().sorted().take(6)
+    }
+    val results = remember(videos, query, filterTag) {
+        videos.filter { v ->
+            val matchQ = query.isBlank() || v.name.contains(query, true) || v.folder.contains(query, true)
+            val matchF = filterTag == "all" || v.res.equals(filterTag, true)
+            matchQ && matchF
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        TvScreenHeader(
+            icon = "search",
+            title = t("Search"),
+            subtitle = videoCount(results.size),
+        )
+        Box(Modifier.fillMaxWidth().padding(horizontal = 36.dp)) {
+            TvTextField(
+                value = query,
+                onValueChange = onQuery,
+                placeholder = t("Search your videos"),
+                leadingIcon = "search",
+                imeAction = ImeAction.Search,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 36.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item {
+                TvChip(t("All"), filterTag == "all") { filterTag = "all" }
+            }
+            items(resolutions) { res ->
+                TvChip(res, filterTag == res) { filterTag = if (filterTag == res) "all" else res }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        if (results.isEmpty()) {
+            TvEmptyState("search", t("No results"), t("Try another word."))
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(tvCardMinWidth(prefs)),
+                contentPadding = PaddingValues(horizontal = 36.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                verticalArrangement = Arrangement.spacedBy(22.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                items(results, key = { it.id }) { v ->
+                    TvVideoCard(
+                        v = v,
+                        prog = prefs.progress[v.uri.toString()],
+                        fav = v.uri.toString() in prefs.favs,
+                        onClick = { onPlay(v, results) },
+                        onMenu = { openMenu(v) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun tvSegsOf(p: String?): List<String> = p?.split('/')?.filter { it.isNotBlank() } ?: emptyList()
+
+private fun tvTreeAt(videos: List<Video>, at: String?): Pair<List<Pair<String, Int>>, List<Video>> {
+    val base = tvSegsOf(at)
+    val d = base.size
+    val kids = LinkedHashMap<String, Int>()
+    val direct = ArrayList<Video>()
+    for (v in videos) {
+        val s = tvSegsOf(v.path)
+        if (s.size < d || s.subList(0, d) != base) continue
+        if (s.size == d) direct += v else {
+            val k = s.subList(0, d + 1).joinToString("/") + "/"
+            kids[k] = (kids[k] ?: 0) + 1
+        }
+    }
+    val sorted = kids.entries.sortedWith { x, y ->
+        NaturalOrder.compare(x.key.trimEnd('/').substringAfterLast('/'), y.key.trimEnd('/').substringAfterLast('/'))
+    }
+    return sorted.map { it.key to it.value } to direct
+}
+
+@Composable
+fun TvLibraryScreen(
+    prefs: Prefs,
+    store: Store,
+    videos: List<Video>,
+    folder: String?,
+    onFolder: (String?) -> Unit,
+    onPlay: (Video, List<Video>) -> Unit,
+    gridFor: @Composable (String) -> LazyGridState,
+) {
+    val scope = rememberCoroutineScope()
+    val openMenu = LocalVideoMenu.current
+    val sorts = listOf(t("Recently added"), t("Name"), t("Duration"), t("File size"))
+    val (kids, direct) = remember(videos, folder) { tvTreeAt(videos, folder) }
+    val curTitle = folder?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { t("Library") } ?: t("Library")
+
+    Column(Modifier.fillMaxSize()) {
+        TvScreenHeader(
+            icon = "video_library",
+            title = curTitle,
+            subtitle = videoCount(direct.size + kids.sumOf { it.second }),
+        ) {
+            if (!folder.isNullOrBlank()) {
+                TvActionPill(t("Back"), "arrow_back", height = 42.dp) {
+                    val segs = tvSegsOf(folder)
+                    onFolder(if (segs.size <= 1) null else segs.dropLast(1).joinToString("/") + "/")
+                }
+            }
+        }
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 36.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item {
+                TvChip(t("All"), folder.isNullOrBlank(), icon = "folder") { onFolder(null) }
+            }
+            items(sorts.indices.toList()) { i ->
+                TvChip(sorts[i], prefs.sort == i, icon = if (i == 0) "sort" else null) {
+                    scope.launch { store.put(K.sort, i) }
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        if (kids.isEmpty() && direct.isEmpty()) {
+            TvEmptyState("video_library", t("No videos here"), t("Check Settings → Library for hidden folders."))
+        } else {
+            LazyVerticalGrid(
+                state = gridFor(folder ?: ""),
+                columns = GridCells.Adaptive(tvCardMinWidth(prefs)),
+                contentPadding = PaddingValues(horizontal = 36.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                verticalArrangement = Arrangement.spacedBy(22.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                if (kids.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            items(kids, key = { it.first }) { (path, count) ->
+                                TvFolderTile(path.trimEnd('/').substringAfterLast('/'), count) { onFolder(path) }
+                            }
+                        }
+                    }
+                }
+                items(direct, key = { it.id }) { v ->
+                    TvVideoCard(
+                        v = v,
+                        prog = prefs.progress[v.uri.toString()],
+                        fav = v.uri.toString() in prefs.favs,
+                        onClick = { onPlay(v, direct) },
+                        onMenu = { openMenu(v) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TvFavoritesScreen(
+    prefs: Prefs,
+    store: Store,
+    favs: List<Video>,
+    onPlay: (Video, List<Video>) -> Unit,
+    grid: LazyGridState,
+) {
+    val scope = rememberCoroutineScope()
+    val openMenu = LocalVideoMenu.current
+    var confirm by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize()) {
+        TvScreenHeader(
+            icon = "favorite",
+            title = t("Favorites"),
+            subtitle = t("{0} pinned videos", favs.size),
+        ) {
+            if (favs.isNotEmpty()) {
+                TvActionPill(t("Shuffle"), "shuffle", height = 42.dp) {
+                    val l = favs.shuffled()
+                    onPlay(l.first(), l)
+                }
+                TvActionPill(t("Play all"), "play_arrow", primary = true, height = 42.dp) {
+                    onPlay(favs.first(), favs)
+                }
+                Box(
+                    Modifier
+                        .size(42.dp)
+                        .tvFocusRing(CircleShape, focusedColor = Color.White, focusedWidth = 2.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .clickable { confirm = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon("delete_sweep", t("Clear all"), Modifier.size(20.dp), tint = Color.White)
+                }
+            }
+        }
+        if (favs.isEmpty()) {
+            TvEmptyState("favorite", t("No favorites yet"), t("Open a video menu and tap Favorite to pin it here."))
+        } else {
+            LazyVerticalGrid(
+                state = grid,
+                columns = GridCells.Adaptive(tvCardMinWidth(prefs)),
+                contentPadding = PaddingValues(horizontal = 36.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                verticalArrangement = Arrangement.spacedBy(22.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                items(favs, key = { it.id }) { v ->
+                    TvVideoCard(
+                        v = v,
+                        prog = prefs.progress[v.uri.toString()],
+                        fav = true,
+                        onClick = { onPlay(v, favs) },
+                        onMenu = { openMenu(v) },
+                    )
+                }
+            }
+        }
+    }
+
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text(t("Clear all favorites?")) },
+        text = { Text(t("Your videos stay on the phone. Only the pins are removed.")) },
+        confirmButton = { TextButton({ confirm = false; scope.launch { store.clearFavs() } }) { Text(t("Clear")) } },
+        dismissButton = { TextButton({ confirm = false }) { Text(t("Cancel")) } },
+    )
+}
+
+@Composable
+fun TvHistoryScreen(
+    prefs: Prefs,
+    store: Store,
+    list: List<Video>,
+    onPlay: (Video, List<Video>) -> Unit,
+    grid: LazyGridState,
+) {
+    val scope = rememberCoroutineScope()
+    val openMenu = LocalVideoMenu.current
+    var confirm by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize()) {
+        TvScreenHeader(
+            icon = "history",
+            title = t("History"),
+            subtitle = t("Videos you started watching"),
+        ) {
+            if (list.isNotEmpty()) {
+                TvActionPill(t("Clear history"), "delete_sweep", height = 42.dp) { confirm = true }
+            }
+        }
+        if (list.isEmpty()) {
+            TvEmptyState("history", t("Nothing here yet"), t("Start a video and it will appear in your history."))
+        } else {
+            LazyVerticalGrid(
+                state = grid,
+                columns = GridCells.Adaptive(tvCardMinWidth(prefs)),
+                contentPadding = PaddingValues(horizontal = 36.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                verticalArrangement = Arrangement.spacedBy(22.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                items(list, key = { it.id }) { v ->
+                    TvVideoCard(
+                        v = v,
+                        prog = prefs.progress[v.uri.toString()],
+                        fav = v.uri.toString() in prefs.favs,
+                        onClick = { onPlay(v, list) },
+                        onMenu = { openMenu(v) },
+                    )
+                }
+            }
+        }
+    }
+
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text(t("Clear history?")) },
+        text = { Text(t("Resume positions will be removed.")) },
+        confirmButton = { TextButton({ confirm = false; scope.launch { store.clearHistory() } }) { Text(t("Clear")) } },
+        dismissButton = { TextButton({ confirm = false }) { Text(t("Cancel")) } },
+    )
+}
+
+/**
+ * Two-pane Android TV / Google TV Settings screen.
+ * Left pane shows focusable categories using the exact app icons;
+ * right pane smoothly transitions the actual existing settings pages.
+ */
+@Composable
+fun TvSettingsScreen(
+    prefs: Prefs,
+    store: Store,
+    all: List<Video>,
+    onRescan: () -> Unit,
+    onClearAll: () -> Unit,
+) {
+    val lowRam = LocalLowRam.current
+    val accent = MaterialTheme.colorScheme.primary
+    val cats = remember(prefs.lang) {
+        listOf(
+            Cat("appearance", "palette", t("Appearance"), t("Theme, colors and layout")),
+            Cat("playback", "play_circle", t("Playback"), t("Autoplay, skipping and controls")),
+            Cat("device", "smartphone", t("Device"), t("Brightness, volume and Bluetooth")),
+            Cat("library", "video_library", t("Library"), t("Scanning and hidden folders")),
+            Cat("data", "database", t("Data"), t("History, favorites and reset")),
+            Cat("about", "info", t("About"), "Pebble Player"),
+        )
+    }
+    var selectedId by remember { mutableStateOf("appearance") }
+    val activeCat = cats.firstOrNull { it.id == selectedId } ?: cats.first()
+
+    Row(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 32.dp, vertical = 26.dp),
+        horizontalArrangement = Arrangement.spacedBy(26.dp),
+    ) {
+        // Left category pane.
+        Column(
+            Modifier
+                .width(268.dp)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(28.dp))
+                .background(Color(0xFF13101F))
+                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(28.dp))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                StaticMark(32.dp)
+                Text(t("Settings"), color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(4.dp))
+            cats.forEach { cat ->
+                val sel = cat.id == selectedId
+                var focused by remember { mutableStateOf(false) }
+                val bg by animateColorAsState(
+                    targetValue = when {
+                        focused -> Color.White
+                        sel -> accent.copy(alpha = 0.24f)
+                        else -> Color.Transparent
+                    },
+                    animationSpec = tween(if (lowRam) 0 else 130),
+                    label = "tvSetCatBg",
+                )
+                val fg by animateColorAsState(
+                    targetValue = when {
+                        focused -> Color(0xFF0E0B18)
+                        sel -> accent
+                        else -> Color.White.copy(alpha = 0.85f)
+                    },
+                    animationSpec = tween(if (lowRam) 0 else 130),
+                    label = "tvSetCatFg",
+                )
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { focused = it.isFocused || it.hasFocus }
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(bg)
+                        .clickable { selectedId = cat.id }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(cat.icon, null, Modifier.size(22.dp), tint = fg)
+                    Column(Modifier.weight(1f)) {
+                        Text(cat.title, color = fg, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(
+                            cat.sub,
+                            color = fg.copy(alpha = if (focused) 0.72f else 0.6f),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Right detail pane rendering the actual existing settings pages cleanly.
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(28.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.94f))
+                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(28.dp))
+                .padding(horizontal = 24.dp, vertical = 18.dp),
+        ) {
+            Row(
+                Modifier.padding(bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(activeCat.icon, null, Modifier.size(24.dp), tint = accent)
+                Text(activeCat.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            }
+            AnimatedContent(
+                targetState = selectedId,
+                modifier = Modifier.weight(1f),
+                transitionSpec = {
+                    if (lowRam) {
+                        fadeIn(tween(80)) togetherWith fadeOut(tween(50))
+                    } else {
+                        (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                            slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 18 }) togetherWith
+                            fadeOut(tween(120))
+                    }
+                },
+                label = "tvSetPane",
+            ) { id ->
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(end = 6.dp, bottom = 24.dp),
+                ) {
+                    when (id) {
+                        "appearance" -> AppearancePage(prefs, store)
+                        "playback" -> PlaybackPage(prefs, store)
+                        "device" -> DevicePage()
+                        "library" -> LibraryPage(prefs, store, all, onRescan)
+                        "data" -> DataPage(prefs, store, all, onClearAll)
+                        else -> AboutPage()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TvPermissionPrompt(onAsk: () -> Unit) {
+    Box(Modifier.fillMaxSize().padding(48.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            AppMark(96)
+            Text(t("Let Pebble find your videos"), style = MaterialTheme.typography.headlineMedium, color = Color.White, fontWeight = FontWeight.Bold)
+            Text(t("Pebble only reads video files on this device. Nothing is uploaded."), color = Color.White.copy(alpha = 0.7f))
+            TvActionPill(t("Allow access"), "check", primary = true, height = 54.dp, onClick = onAsk)
+        }
+    }
+}

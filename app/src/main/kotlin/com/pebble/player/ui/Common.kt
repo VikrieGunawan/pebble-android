@@ -192,7 +192,7 @@ fun EmojiColorPicker(p: Profile, compact: Boolean = false, onChange: (Profile) -
                     val rRaw by androidx.compose.animation.core.animateDpAsState(if (sel) 26.dp else 16.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "r")
                     val r = rRaw.coerceAtLeast(0.dp)
                     Box(
-                        Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(r))
+                        Modifier.weight(1f).aspectRatio(1f).tvFocusRing(RoundedCornerShape(r), focusedWidth = 2.5.dp).clip(RoundedCornerShape(r))
                             .background(if (sel) cs.primaryContainer else cs.surfaceContainerHigh)
                             .border(if (sel) 2.dp else 0.dp, cs.primary, RoundedCornerShape(r))
                             .clickable { onChange(p.copy(emoji = e, photo = "")) },
@@ -239,7 +239,7 @@ fun SwatchGrid(selected: Int, autoOption: Boolean, enabled: Boolean = true, comp
                     val ringRaw by androidx.compose.animation.core.animateDpAsState(if (sel) 3.dp else 0.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "ring")
                     val ring = ringRaw.coerceAtLeast(0.dp) // spring overshoot must never go negative
                     Column(
-                        Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable(enabled = enabled) { onPick(c) }.padding(vertical = 4.dp),
+                        Modifier.weight(1f).tvFocusRing(RoundedCornerShape(16.dp), focusedWidth = 2.5.dp).clip(RoundedCornerShape(16.dp)).clickable(enabled = enabled) { onPick(c) }.padding(vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Box(Modifier.fillMaxWidth(0.86f).aspectRatio(1f).clip(CircleShape).border(ring, col(c), CircleShape).padding(ring * 2), contentAlignment = Alignment.Center) {

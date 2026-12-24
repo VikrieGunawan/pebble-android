@@ -130,7 +130,9 @@ fun PebbleRoot(app: PebbleApp, openUri: Uri?, onOpenConsumed: () -> Unit) {
                     when (s) {
                         0 -> Box(Modifier.fillMaxSize().cutoutSides(), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(64.dp)) }
                         1 -> Box(Modifier.fillMaxSize().cutoutSides()) { ClearDataScreen(app) { clearing = false } }
-                        2 -> Box(Modifier.fillMaxSize().cutoutSides()) { Onboarding(prefs, app.store) }
+                        2 -> Box(Modifier.fillMaxSize().let { m -> if (tvMode) m else m.cutoutSides() }) {
+                            if (tvMode) TvOnboarding(prefs, app.store) else Onboarding(prefs, app.store)
+                        }
                         else -> MainFlow(app, prefs, openUri, onOpenConsumed) { clearing = true }
                     }
                 }
@@ -217,7 +219,8 @@ private fun MainFlow(app: PebbleApp, prefs: Prefs, openUri: Uri?, onOpenConsumed
     LaunchedEffect(tab == 4) { sp.animateTo(if (tab == 4) 1f else 0f, tween(380, easing = FastOutSlowInEasing)) }
     val pagerVisible by remember { derivedStateOf { sp.value < 1f } }
     val settingsVisible by remember { derivedStateOf { sp.value > 0f } }
-    BackHandler(tab == 4) { tab = lastTab }
+    val isTvRoot = LocalTvMode.current
+    BackHandler(!isTvRoot && tab == 4) { tab = lastTab }
     var askExit by remember { mutableStateOf(false) }
     BackHandler(tab == 0 && playing == null) { askExit = true }
 
@@ -239,7 +242,30 @@ private fun MainFlow(app: PebbleApp, prefs: Prefs, openUri: Uri?, onOpenConsumed
             }
         }
         CompositionLocalProvider(LocalVideoMenu provides { v: Video -> menuFor = v }, LocalFolderMenu provides { p: String -> folderMenu = p }) {
-        if (prefs.uiStyle == 1) {
+        if (isTv) {
+            TvShell(
+                prefs = prefs,
+                store = app.store,
+                all = all,
+                visible = visible,
+                tab = tab,
+                onTab = { tab = it },
+                libFolder = libFolder,
+                onOpenFolder = openFolder,
+                query = query,
+                onQuery = { query = it },
+                granted = granted,
+                scanned = scanned,
+                onRefresh = { refresh() },
+                onAskPerm = { ask.launch(needPerm()) },
+                onProfile = { profileDialog = true },
+                onPlay = ::play,
+                onClearAll = startClear,
+                favGrid = favGrid,
+                histGrid = histGrid,
+                libGridFor = { k -> libGrids.getOrPut(k) { LazyGridState() } },
+            )
+        } else if (prefs.uiStyle == 1) {
             MiuixMainShell(
                 prefs = prefs,
                 store = app.store,
@@ -377,7 +403,8 @@ private fun MainFlow(app: PebbleApp, prefs: Prefs, openUri: Uri?, onOpenConsumed
         )
     }
     if (profileDialog) {
-        if (prefs.uiStyle == 1) MiuixProfileDialog(prefs.profile, { profileDialog = false }) { p -> scope.launch { app.store.saveProfile(p) }; profileDialog = false }
+        if (isTvRoot) TvProfileDialog(prefs.profile, { profileDialog = false }) { p -> scope.launch { app.store.saveProfile(p) }; profileDialog = false }
+        else if (prefs.uiStyle == 1) MiuixProfileDialog(prefs.profile, { profileDialog = false }) { p -> scope.launch { app.store.saveProfile(p) }; profileDialog = false }
         else ProfileDialog(prefs.profile, { profileDialog = false }) { p -> scope.launch { app.store.saveProfile(p) }; profileDialog = false }
     }
 }

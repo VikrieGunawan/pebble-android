@@ -106,12 +106,12 @@ fun Modifier.tvFocusRing(
     var focused by remember { mutableStateOf(false) }
     val ringColor by animateColorAsState(
         targetValue = if (focused) primary else Color.Transparent,
-        animationSpec = tween(if (lowRam) 0 else 120),
+        animationSpec = tween(if (lowRam) 0 else 150),
         label = "tvRingColor",
     )
     val sc by animateFloatAsState(
         targetValue = if (focused && tv && !lowRam) scaleOnFocus else 1f,
-        animationSpec = tween(if (lowRam) 0 else 120),
+        animationSpec = if (lowRam) tween(0) else androidx.compose.animation.core.spring(dampingRatio = 0.74f, stiffness = 420f),
         label = "tvRingScale",
     )
     this
