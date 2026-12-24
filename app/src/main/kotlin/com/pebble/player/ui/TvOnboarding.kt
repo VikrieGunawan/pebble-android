@@ -332,7 +332,14 @@ internal fun TvActionPill(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = fg)
-        Text(text, color = fg, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(
+            text,
+            color = fg,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            softWrap = true,
+        )
     }
 }
 
@@ -481,18 +488,17 @@ fun TvOnboarding(prefs: Prefs, store: Store) {
                         Column {
                             Text(
                                 title,
-                                style = MaterialTheme.typography.displaySmall,
+                                style = MaterialTheme.typography.headlineLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
+                                lineHeight = 40.sp,
                             )
                             Spacer(Modifier.height(10.dp))
                             Text(
                                 sub,
                                 style = MaterialTheme.typography.titleMedium,
-                                color = Color.White.copy(alpha = 0.7f),
-                                maxLines = 3,
+                                color = Color.White.copy(alpha = 0.72f),
+                                lineHeight = 24.sp,
                             )
                         }
                     }
@@ -645,8 +651,9 @@ fun TvOnboarding(prefs: Prefs, store: Store) {
                                                     color = Color.White,
                                                     style = MaterialTheme.typography.labelLarge,
                                                     fontWeight = FontWeight.Bold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
+                                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                                    maxLines = 2,
+                                                    lineHeight = 16.sp,
                                                 )
                                             }
                                         }
@@ -825,8 +832,20 @@ private fun TvProcessingPane(prefs: Prefs, profile: Profile, store: Store, onFin
                     ) {
                         if (ok) Icon("check", null, Modifier.size(16.dp), tint = Color.White)
                     }
-                    Text(label, color = Color.White.copy(alpha = if (ok) 1f else 0.55f), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    Text(v, color = accent.copy(alpha = if (ok) 1f else 0f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Text(
+                        label,
+                        color = Color.White.copy(alpha = if (ok) 1f else 0.55f),
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
+                    )
+                    Text(
+                        v,
+                        color = accent.copy(alpha = if (ok) 1f else 0f),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
                 }
             }
         }

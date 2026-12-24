@@ -248,25 +248,36 @@ fun AppMark(size: Int) {
     StaticMark(size.dp, Modifier.scale(sc.value))
 }
 
-/** The launcher icon's artwork (gradient + frame + play), also used as the in-app logo. */
+/** Crisp vector logo matching the launcher icon's safe-zone proportions across all screens. */
 @Composable
 fun StaticMark(size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
-    // same colors as the launcher icon: the wallpaper's Material You accents on Android 12+
-    val c1 = if (Build.VERSION.SDK_INT >= 31) androidx.compose.ui.res.colorResource(android.R.color.system_accent1_500) else Color(0xFFFF8A5C)
-    val c2 = if (Build.VERSION.SDK_INT >= 31) androidx.compose.ui.res.colorResource(android.R.color.system_accent3_600) else Color(0xFF7B61FF)
-    androidx.compose.foundation.Canvas(modifier.size(size)) {
-        val n = this.size.width
-        drawRoundRect(
-            Brush.linearGradient(listOf(c1, c2), Offset.Zero, Offset(n, n)),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(n * 0.354f),
-        )
-        val k = 0.93f // same content scale as the adaptive launcher icon
-        withTransform({ scale(k, k, Offset(n / 2f, n / 2f)) }) {
+    val start = androidx.compose.ui.res.colorResource(com.pebble.player.R.color.pebble_icon_start)
+    val end = androidx.compose.ui.res.colorResource(com.pebble.player.R.color.pebble_icon_end)
+    Box(
+        modifier
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.32f))
+            .background(Brush.linearGradient(listOf(start, end))),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = this.size.width
+            val h = this.size.height
+            val inset = w * 0.085f
+            val stroke = (w * 0.028f).coerceAtLeast(1.dp.toPx())
+            val r = w * 0.235f
             drawRoundRect(
-                Color.White.copy(alpha = 0.35f), Offset(n * 5f / 48f, n * 5f / 48f), androidx.compose.ui.geometry.Size(n * 38f / 48f, n * 38f / 48f),
-                androidx.compose.ui.geometry.CornerRadius(n * 13f / 48f), style = androidx.compose.ui.graphics.drawscope.Stroke(n * 1.5f / 48f),
+                color = Color.White.copy(alpha = 0.45f),
+                topLeft = Offset(inset, inset),
+                size = androidx.compose.ui.geometry.Size(w - inset * 2f, h - inset * 2f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke),
             )
-            withTransform({ translate(n * 9f / 48f, n * 9f / 48f); scale(n * 30f / 48f / 24f, n * 30f / 48f / 24f, Offset.Zero) }) {
+            val s = (w / 24f) * 0.58f
+            withTransform({
+                translate(left = w / 2f - 12f * s, top = h / 2f - 12f * s)
+                scale(s, s, Offset.Zero)
+            }) {
                 drawPath(PLAY_PATH, Color.White)
             }
         }

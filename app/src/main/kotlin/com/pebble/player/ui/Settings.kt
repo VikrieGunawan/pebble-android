@@ -80,7 +80,6 @@ internal data class Hit(val page: String, val icon: String, val title: String, v
 internal val HITS get() = listOf(
     Hit("appearance", "tv", t("TV Mode"), "Android TV, Google TV, D-pad, Remote"),
     Hit("appearance", "memory", t("Low-RAM mode"), "1 GB RAM, memory optimization, thumbnails"),
-    Hit("appearance", "view_comfy", t("UI Style"), "Material 3, MIUIX, HyperOS, Experimental"),
     Hit("appearance", "contrast", t("Mode"), t("Follow the phone, or always use light or dark theme")),
     Hit("appearance", "dark_mode", t("Pure black dark mode"), t("A true black AMOLED background")),
     Hit("appearance", "palette", "Material You", t("Use colors from your wallpaper")),

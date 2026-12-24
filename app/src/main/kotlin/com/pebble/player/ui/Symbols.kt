@@ -155,7 +155,7 @@ private val CP = mapOf(
     "check_circle" to 0xf0be,
     "high_quality" to 0xe024,
     "open_in_new" to 0xe89e,
-    "tv" to 0xe333,
+    "tv" to 0xec08,
 )
 
 @Composable

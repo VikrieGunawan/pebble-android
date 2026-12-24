@@ -111,7 +111,6 @@ fun PebbleRoot(app: PebbleApp, openUri: Uri?, onOpenConsumed: () -> Unit) {
     var clearing by remember { mutableStateOf(false) }
     CompositionLocalProvider(
         LocalApp provides app,
-        LocalUiStyle provides prefs.uiStyle,
         LocalTvMode provides tvMode,
         LocalLowRam provides lowRam,
     ) {
@@ -138,11 +137,7 @@ fun PebbleRoot(app: PebbleApp, openUri: Uri?, onOpenConsumed: () -> Unit) {
                 }
             }
         }
-        if (prefs.uiStyle == 1) {
-            PebbleMiuixTheme(prefs.theme, useDynamic, Color(prefs.accent), prefs.amoled, body)
-        } else {
-            PebbleTheme(prefs.theme, useDynamic, Color(prefs.accent), prefs.amoled, body)
-        }
+        PebbleTheme(prefs.theme, useDynamic, Color(prefs.accent), prefs.amoled, body)
     }
 }
 
@@ -265,38 +260,6 @@ private fun MainFlow(app: PebbleApp, prefs: Prefs, openUri: Uri?, onOpenConsumed
                 histGrid = histGrid,
                 libGridFor = { k -> libGrids.getOrPut(k) { LazyGridState() } },
             )
-        } else if (prefs.uiStyle == 1) {
-            MiuixMainShell(
-                prefs = prefs,
-                store = app.store,
-                all = all,
-                visible = visible,
-                tab = tab,
-                lastTab = lastTab,
-                onTab = { tab = it },
-                libFolder = libFolder,
-                libTrail = libTrail,
-                onOpenFolder = openFolder,
-                query = query,
-                onQuery = { query = it },
-                granted = granted,
-                scanned = scanned,
-                refreshing = refreshing,
-                onRefresh = { refresh() },
-                onAskPerm = { ask.launch(needPerm()) },
-                onToggleTheme = {
-                    val nx = (prefs.theme + 1) % 3
-                    scope.launch { app.store.put(K.theme, nx) }
-                    pebbleToast(ctx, t("Theme") + ": " + listOf(t("Same as device"), t("Light"), t("Dark"))[nx])
-                },
-                onProfile = { profileDialog = true },
-                onPlay = ::play,
-                onClearAll = startClear,
-                homeScroll = homeScroll,
-                favGrid = favGrid,
-                histGrid = histGrid,
-                wide = wide,
-            )
         } else run {
         Row(Modifier.fillMaxSize()) {
         if (wide) PAnim(
@@ -395,8 +358,7 @@ private fun MainFlow(app: PebbleApp, prefs: Prefs, openUri: Uri?, onOpenConsumed
 
     update?.let { u -> UpdateDialog(u, { dismissedVer = u.version; update = null }, { skipVersion(ctx, u.version); update = null }) }
     if (askExit) {
-        if (prefs.uiStyle == 1) MiuixExitDialog(onStay = { askExit = false }, onExit = { askExit = false; (ctx as? android.app.Activity)?.finish() })
-        else AlertDialog(
+        AlertDialog(
             onDismissRequest = { askExit = false }, title = { Text(t("Exit Pebble?")) }, text = { Text(t("Do you want to close the app?")) },
             confirmButton = { TextButton({ askExit = false; (ctx as? android.app.Activity)?.finish() }) { Text(t("Exit")) } },
             dismissButton = { TextButton({ askExit = false }) { Text(t("Stay")) } },
@@ -404,7 +366,6 @@ private fun MainFlow(app: PebbleApp, prefs: Prefs, openUri: Uri?, onOpenConsumed
     }
     if (profileDialog) {
         if (isTvRoot) TvProfileDialog(prefs.profile, { profileDialog = false }) { p -> scope.launch { app.store.saveProfile(p) }; profileDialog = false }
-        else if (prefs.uiStyle == 1) MiuixProfileDialog(prefs.profile, { profileDialog = false }) { p -> scope.launch { app.store.saveProfile(p) }; profileDialog = false }
         else ProfileDialog(prefs.profile, { profileDialog = false }) { p -> scope.launch { app.store.saveProfile(p) }; profileDialog = false }
     }
 }

@@ -106,13 +106,6 @@ fun AppearancePage(prefs: Prefs, store: Store) {
             ) { put(K.lowRamMode, it) }
         }
 
-        SectionLabel("tune", t("UI Style"))
-        TileChoiceCard(
-            "tune", t("UI Style"), t("Choose between Material 3 Expressive and MIUIX (HyperOS style, Experimental)."),
-            listOf("palette", "view_comfy"), listOf("Material 3", "MIUIX"), prefs.uiStyle.coerceIn(0, 1),
-            badges = mapOf(1 to "Experimental"),
-        ) { put(K.uiStyle, it) }
-
         SectionLabel("contrast", t("Theme"))
         TileChoiceCard(
             "contrast", t("Mode"), t("Follow the phone, or always use light or dark."),

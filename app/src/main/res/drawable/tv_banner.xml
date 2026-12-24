@@ -1,50 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
-    android:width="320dp"
-    android:height="180dp"
-    android:viewportWidth="320"
-    android:viewportHeight="180">
-
-    <!-- Background using the exact app launcher icon gradient colors -->
-    <path android:pathData="M0,0H320V180H0Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:startX="0"
-                android:startY="0"
-                android:endX="320"
-                android:endY="180"
-                android:type="linear">
-                <item android:color="@color/pebble_icon_start" android:offset="0" />
-                <item android:color="@color/pebble_icon_end" android:offset="1" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- Exact adaptive launcher foreground artwork centered inside the TV banner -->
-    <group
-        android:translateX="97"
-        android:translateY="27"
-        android:scaleX="1.167"
-        android:scaleY="1.167">
-        <path
-            android:strokeColor="#73FFFFFF"
-            android:strokeWidth="2"
-            android:pathData="M50,24H58A26,26 0,0 1 84,50V58A26,26 0,0 1 58,84H50A26,26 0,0 1 24,58V50A26,26 0,0 1 50,24Z" />
-        <group
-            android:translateX="20.52"
-            android:translateY="20.52"
-            android:scaleX="1.395"
-            android:scaleY="1.395">
-            <group
-                android:translateX="9"
-                android:translateY="9"
-                android:scaleX="1.25"
-                android:scaleY="1.25">
-                <path
-                    android:fillColor="#FFFFFFFF"
-                    android:pathData="M8 6.82v10.36c0 .79.87 1.27 1.54.84l8.14-5.18c.62-.39.62-1.29 0-1.69L9.54 5.98C8.87 5.55 8 6.03 8 6.82z" />
-            </group>
-        </group>
-    </group>
-</vector>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:width="320dp"
+        android:height="180dp"
+        android:drawable="@drawable/ic_launcher_background" />
+    <item
+        android:width="148dp"
+        android:height="148dp"
+        android:drawable="@drawable/ic_launcher_foreground"
+        android:gravity="center" />
+</layer-list>

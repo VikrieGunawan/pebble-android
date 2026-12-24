@@ -238,7 +238,7 @@ private fun TvSidebar(
     val lowRam = LocalLowRam.current
     val accent = MaterialTheme.colorScheme.primary
     val width by animateDpAsState(
-        targetValue = if (expanded) 244.dp else 76.dp,
+        targetValue = if (expanded) 268.dp else 76.dp,
         animationSpec = if (lowRam) tween(0) else spring(dampingRatio = 0.82f, stiffness = 360f),
         label = "tvSidebarW",
     )
@@ -325,8 +325,7 @@ private fun TvSidebar(
                             color = fg,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            maxLines = 2,
                             modifier = Modifier.graphicsLayer { alpha = labelAlpha },
                         )
                     }
@@ -496,7 +495,7 @@ private fun TvHomeScreen(
 
                     Text(
                         hero.name,
-                        style = MaterialTheme.typography.displaySmall,
+                        style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
                         maxLines = 2,
@@ -534,7 +533,10 @@ private fun TvHomeScreen(
 
                     Spacer(Modifier.height(4.dp))
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         TvActionPill(
                             text = if (heroIsCont) t("Resume") else t("Play"),
                             icon = "play_arrow",

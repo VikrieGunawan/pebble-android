@@ -222,7 +222,6 @@ object PipHook { var enter: (() -> Unit)? = null }
 @Composable
 fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, onClose: () -> Unit, onSelect: (Video) -> Unit) {
     PLIGHT = MaterialTheme.colorScheme.background.luminance() > 0.5f
-    val isMiuix = LocalUiStyle.current == 1
     val isTv = LocalTvMode.current
     val isLowRam = LocalLowRam.current
     val ctx = LocalContext.current
@@ -759,8 +758,7 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
             Modifier.fillMaxSize().windowInsetsPadding(cutV).padding(start = sideInset, end = sideInset + endPad.coerceAtLeast(0.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            if (isMiuix) MiuixBufferingIndicator()
-            else androidx.compose.material3.LoadingIndicator(Modifier.size(56.dp))
+            androidx.compose.material3.LoadingIndicator(Modifier.size(56.dp))
         }
         if (pfA.value > 0f || seekFlash.isNotEmpty()) Box(
             Modifier.fillMaxSize().padding(start = sideInset, end = sideInset + endPad.coerceAtLeast(0.dp)),
@@ -775,13 +773,13 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
                 Modifier.clip(RoundedCornerShape(28.dp)).background(Color(0x99000000)).padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(if (seekFlash[0] == 'r') "skip_b:${curPrefs.skip}" else "skip_f:${curPrefs.skip}", null, Modifier.size(30.dp), tint = Color.White, fill = isMiuix)
+                Icon(if (seekFlash[0] == 'r') "skip_b:${curPrefs.skip}" else "skip_f:${curPrefs.skip}", null, Modifier.size(30.dp), tint = Color.White, fill = true)
                 Text(seekFlash.drop(1), color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
         }
         hud?.let { (ic, v) ->
-            if (isMiuix) {
-                MiuixPlayerHud(ic, v, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp))
+            if (isTv) {
+                TvPlayerHud(ic, v, Modifier.align(Alignment.TopCenter).padding(top = 48.dp))
             } else Row(
                 Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp).clip(RoundedCornerShape(26.dp)).background(Color(0xB80A0814)).padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -792,8 +790,8 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
             }
         }
         if (boosting) {
-            if (isMiuix) {
-                MiuixBoostPill("${fmtSpeed(curPrefs.holdSpeed)} speed", Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp))
+            if (isTv) {
+                TvBoostPill("${fmtSpeed(curPrefs.holdSpeed)} speed", Modifier.align(Alignment.TopCenter).padding(top = 48.dp))
             } else Row(
                 Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp).clip(RoundedCornerShape(26.dp)).background(Color(0xB80A0814)).padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -865,15 +863,15 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
         }
         PAnim(showUp, Modifier.fillMaxSize(), enter = fadeIn() + scaleIn(initialScale = 0.92f), exit = fadeOut() + scaleOut(targetScale = 0.92f)) {
             upTarget?.let {
-                if (isMiuix) MiuixUpNext(it, prefs.upSecs, onPlay = { go(it) }, onCancel = { upDismissed = true })
+                if (isTv) TvUpNext(it, prefs.upSecs, onPlay = { go(it) }, onCancel = { upDismissed = true })
                 else UpNext(it, prefs.upSecs, onPlay = { go(it) }, onCancel = { upDismissed = true })
             }
         }
         PAnim(show && ready && !busy, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
             val padEnd = endPad.coerceAtLeast(0.dp)
-            if (isMiuix) {
+            if (isTv) {
                 val replay = ended && repMode == 0 && (!autoNext || (if (shuffle) queue.size > 1 else next == null))
-                MiuixPlayerControls(
+                TvPlayerControls(
                     video = video,
                     isPlaying = isPlaying,
                     ended = ended,
@@ -884,37 +882,40 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
                     hasPrev = prev != null,
                     hasNext = pickNext() != null,
                     skipSecs = curPrefs.skip,
-                    orient = orient,
                     panel = panel,
                     speed = speed,
                     subsOn = subUri != null && subs,
                     sleepActive = sleepEnd > 0,
                     pos = pos,
                     dur = dur,
-                    scrub = scrub,
                     fraction = frac.floatValue,
-                    cutV = cutV,
-                    sideInset = sideInset,
                     padEnd = padEnd,
-                    onHeadBounds = { headRect = it },
-                    onBotBounds = { botRect = it },
                     onClose = onClose,
-                    onRotate = { orient = (orient + 1) % 3; pebbleToast(ctx, ORIENTS[orient]) },
                     onTogglePanel = ::togglePanel,
                     onPrev = { go(prev) },
-                    onSkipBack = { player.seekTo((player.currentPosition - curPrefs.skip * 1000L).coerceAtLeast(0)); tick++ },
+                    onSkipBack = {
+                        player.seekTo((player.currentPosition - curPrefs.skip * 1000L).coerceAtLeast(0))
+                        seekFlash = "r−${curPrefs.skip}s"; seekN++; tick++
+                    },
                     onPlayPauseOrReplay = {
                         if (replay) {
                             if (queue.size > 1) replayAsk = true else { player.seekTo(0); player.play() }
                         } else if (player.isPlaying) player.pause() else player.play()
                         tick++
                     },
-                    onSkipForward = { player.seekTo((player.currentPosition + curPrefs.skip * 1000L).coerceAtMost(player.duration.coerceAtLeast(0))); tick++ },
+                    onSkipForward = {
+                        player.seekTo((player.currentPosition + curPrefs.skip * 1000L).coerceAtMost(player.duration.coerceAtLeast(0)))
+                        seekFlash = "f+${curPrefs.skip}s"; seekN++; tick++
+                    },
                     onNext = { go(pickNext()) },
-                    onScrubChange = { scrub = it },
-                    onScrubFinish = { f -> player.seekTo((f * dur).toLong()); scrub = null },
+                    onSeekBy = { deltaMs ->
+                        val total = player.duration.coerceAtLeast(0L)
+                        player.seekTo((player.currentPosition + deltaMs).coerceIn(0L, total))
+                        seekFlash = if (deltaMs < 0) "r−${curPrefs.skip}s" else "f+${curPrefs.skip}s"
+                        seekN++; tick++
+                    },
                     onCycleRepeat = { repMode = (repMode + 1) % 3 },
-                    onEnterPip = ::enterPip,
+                    onKeepAlive = { tick++ },
                 )
             } else {
             val corner by animateDpAsState(if (isPlaying) 20.dp else 30.dp, label = "playCorner")
@@ -997,13 +998,9 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
             exit = if (land) slideOutHorizontally { it } + fadeOut() else slideOutVertically { it } + fadeOut(),
         ) {
             val shown = shownPanel ?: lastPanel
-            if (isMiuix) {
-                MiuixPlayerPanel(
+            if (isTv) {
+                TvPlayerPanel(
                     shown = shown,
-                    land = land,
-                    maxHeight = maxHeight,
-                    cutV = cutV,
-                    rightInset = rightInset,
                     video = video,
                     queue = queue,
                     prefs = prefs,
@@ -1040,7 +1037,7 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
                     onSleepEnd = { sleepEnd = it },
                     onShuffleToggle = { shuffle = !shuffle },
                     onAutoNextToggle = { autoNext = !autoNext },
-                    onSelectVideo = onSelect,
+                    onSelectVideo = { panel = null; onSelect(it) },
                 )
             } else {
             val (pIcon, pTitle, pSub) = when (shown) {
@@ -1161,8 +1158,7 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
     }
 
     if (audioDlg) {
-        if (isMiuix) MiuixAudioOutputDialog(am, player, prefs.onLost) { audioDlg = false }
-        else AudioOutputDialog(am, player, prefs.onLost) { audioDlg = false }
+        AudioOutputDialog(am, player, prefs.onLost) { audioDlg = false }
     }
 }
 

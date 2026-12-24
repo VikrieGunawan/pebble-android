@@ -54,7 +54,6 @@ import java.util.Date
 /** Details of one video: picture, key numbers, where it lives and how far you watched. */
 @Composable
 fun VideoDetailsDialog(v: Video, prefs: Prefs, onClose: () -> Unit) {
-    if (LocalUiStyle.current == 1) { MiuixVideoDetailsDialog(v, prefs, onClose); return }
     val cs = MaterialTheme.colorScheme
     val bmp = rememberThumb(v)
     val key = v.uri.toString()
@@ -114,7 +113,6 @@ fun VideoDetailsDialog(v: Video, prefs: Prefs, onClose: () -> Unit) {
 /** Details of a folder: counts, size and where it is. */
 @Composable
 fun FolderDetailsDialog(name: String, path: String, vids: List<Video>, onClose: () -> Unit) {
-    if (LocalUiStyle.current == 1) { MiuixFolderDetailsDialog(name, path, vids, onClose); return }
     val longest = vids.maxByOrNull { it.dur }
     val subs = vids.map { it.path }.distinct().count { it != path }
     var ready by remember { mutableStateOf(false) }

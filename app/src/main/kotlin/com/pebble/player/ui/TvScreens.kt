@@ -90,14 +90,14 @@ private fun TvScreenHeader(
                 color = Color.White,
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 subtitle,
                 color = Color.White.copy(alpha = 0.65f),
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -513,7 +513,7 @@ fun TvSettingsScreen(
         // Left category pane.
         Column(
             Modifier
-                .width(268.dp)
+                .width(292.dp)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(28.dp))
                 .background(Color(0xFF13101F))
@@ -564,36 +564,46 @@ fun TvSettingsScreen(
                 ) {
                     Icon(cat.icon, null, Modifier.size(22.dp), tint = fg)
                     Column(Modifier.weight(1f)) {
-                        Text(cat.title, color = fg, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(cat.title, color = fg, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2)
                         Text(
                             cat.sub,
                             color = fg.copy(alpha = if (focused) 0.72f else 0.6f),
                             style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            maxLines = 2,
                         )
                     }
                 }
             }
         }
 
-        // Right detail pane rendering the actual existing settings pages cleanly.
+        // Right detail pane using dedicated non-jumping TV settings rows.
         Column(
             Modifier
                 .weight(1f)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(28.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.94f))
+                .background(Color(0xFF13101F))
                 .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(28.dp))
-                .padding(horizontal = 24.dp, vertical = 18.dp),
+                .padding(horizontal = 24.dp, vertical = 20.dp),
         ) {
             Row(
-                Modifier.padding(bottom = 12.dp),
+                Modifier.padding(bottom = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(activeCat.icon, null, Modifier.size(24.dp), tint = accent)
-                Text(activeCat.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(accent.copy(alpha = 0.22f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(activeCat.icon, null, Modifier.size(22.dp), tint = accent)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(activeCat.title, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(activeCat.sub, color = Color.White.copy(alpha = 0.62f), style = MaterialTheme.typography.bodySmall)
+                }
             }
             AnimatedContent(
                 targetState = selectedId,
@@ -613,16 +623,16 @@ fun TvSettingsScreen(
                     Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(end = 6.dp, bottom = 24.dp),
+                        .padding(end = 6.dp),
                 ) {
-                    when (id) {
-                        "appearance" -> AppearancePage(prefs, store)
-                        "playback" -> PlaybackPage(prefs, store)
-                        "device" -> DevicePage()
-                        "library" -> LibraryPage(prefs, store, all, onRescan)
-                        "data" -> DataPage(prefs, store, all, onClearAll)
-                        else -> AboutPage()
-                    }
+                    TvSettingsPane(
+                        categoryId = id,
+                        prefs = prefs,
+                        store = store,
+                        all = all,
+                        onRescan = onRescan,
+                        onClearAll = onClearAll,
+                    )
                 }
             }
         }

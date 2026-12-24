@@ -61,17 +61,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.pebble.player.data.Video
-import top.yukonga.miuix.kmp.basic.Button as MiuixButton
-import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card as MiuixCard
-import top.yukonga.miuix.kmp.basic.CardDefaults as MiuixCardDefaults
-import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
-import top.yukonga.miuix.kmp.basic.Text as MiuixText
-import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
-import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
-import top.yukonga.miuix.kmp.preference.RadioButtonPreference as MiuixRadioPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog as MiuixWindowDialog
 import java.util.Locale
 
 internal data class LangOption(
@@ -110,11 +99,7 @@ internal fun allLangOptions(): List<LangOption> =
 
 @Composable
 internal fun LanguageDialog(cur: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
-    if (LocalUiStyle.current == 1) {
-        MiuixLanguageDialog(cur, onPick, onDismiss)
-    } else {
-        MaterialLanguageDialog(cur, onPick, onDismiss)
-    }
+    MaterialLanguageDialog(cur, onPick, onDismiss)
 }
 
 @Composable
@@ -311,144 +296,6 @@ private fun MaterialLanguageDialog(cur: String, onPick: (String) -> Unit, onDism
 }
 
 @Composable
-private fun MiuixLanguageDialog(cur: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
-    var query by remember { mutableStateOf("") }
-    val options = remember { allLangOptions() }
-    val filtered = remember(query, options) {
-        val q = query.trim()
-        if (q.isEmpty()) options
-        else options.filter {
-            it.nativeName.contains(q, true) || it.englishName.contains(q, true) || it.code.contains(q, true)
-        }
-    }
-    val deviceCode = remember { Locale.getDefault().language.let { if (it == "in") "id" else it } }
-    val deviceLabel = remember(deviceCode) {
-        val i = Lang.order.indexOf(deviceCode)
-        if (i >= 0) "${Lang.names[i]} (${deviceCode.uppercase()})" else deviceCode.uppercase()
-    }
-    val activeLabel = remember(cur) {
-        val i = Lang.order.indexOf(cur)
-        if (i >= 0) Lang.names[i] else t("System default")
-    }
-    val mc = MiuixTheme.colorScheme
-    val showState = remember { mutableStateOf(true) }
-
-    MiuixWindowDialog(
-        show = showState.value,
-        title = t("Language"),
-        summary = activeLabel,
-        onDismissRequest = onDismiss,
-        maxWidth = 440.dp,
-        insideMargin = DpSize(18.dp, 18.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            MiuixTextField(
-                value = query,
-                onValueChange = { query = it },
-                label = t("Search languages"),
-                singleLine = true,
-                leadingIcon = {
-                    Icon("search", contentDescription = null, modifier = Modifier.padding(start = 12.dp).size(18.dp), tint = mc.onSurfaceVariantActions, fill = true)
-                },
-                trailingIcon = if (query.isNotEmpty()) {
-                    {
-                        MiuixIconButton(onClick = { query = "" }) {
-                            Icon("close", contentDescription = t("Clear"), modifier = Modifier.size(16.dp), tint = mc.onSurfaceVariantActions, fill = true)
-                        }
-                    }
-                } else null,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 310.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (query.isBlank()) {
-                    item(key = "sys_default") {
-                        MiuixCard(
-                            colors = MiuixCardDefaults.defaultColors(color = mc.surfaceContainerHigh),
-                            cornerRadius = 16.dp,
-                        ) {
-                            MiuixRadioPreference(
-                                title = t("System default"),
-                                summary = deviceLabel,
-                                selected = cur.isEmpty(),
-                                startAction = {
-                                    Box(
-                                        Modifier.size(34.dp).clip(RoundedCornerShape(10.dp))
-                                            .background(if (cur.isEmpty()) mc.primary else mc.surfaceContainerHighest),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        MiuixText("AUTO", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = if (cur.isEmpty()) mc.onPrimary else mc.onSurfaceVariantSummary)
-                                    }
-                                },
-                                onClick = { onPick(""); onDismiss() },
-                            )
-                        }
-                    }
-                }
-                if (filtered.isEmpty()) {
-                    item(key = "empty") {
-                        Column(
-                            Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon("search", contentDescription = null, modifier = Modifier.size(28.dp), tint = mc.onSurfaceVariantSummary, fill = true)
-                            MiuixText(t("No results"), fontWeight = FontWeight.SemiBold, color = mc.onSurface)
-                            MiuixText(t("Try another word."), fontSize = 13.sp, color = mc.onSurfaceVariantSummary)
-                        }
-                    }
-                } else {
-                    item(key = "lang_list_card") {
-                        MiuixCard(
-                            colors = MiuixCardDefaults.defaultColors(color = mc.surfaceContainerHigh),
-                            cornerRadius = 16.dp,
-                        ) {
-                            filtered.forEach { opt ->
-                                val selected = cur == opt.code
-                                MiuixRadioPreference(
-                                    title = opt.nativeName,
-                                    summary = opt.englishName,
-                                    selected = selected,
-                                    startAction = {
-                                        Box(
-                                            Modifier.size(34.dp).clip(RoundedCornerShape(10.dp))
-                                                .background(if (selected) mc.primary else mc.surfaceContainerHighest),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            MiuixText(opt.code.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (selected) mc.onPrimary else mc.onSurfaceVariantSummary)
-                                        }
-                                    },
-                                    onClick = { onPick(opt.code); onDismiss() },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (cur.isNotEmpty()) {
-                    MiuixTextButton(
-                        text = t("Reset"),
-                        onClick = { onPick(""); onDismiss() },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                MiuixTextButton(
-                    text = t("Close"),
-                    onClick = onDismiss,
-                    colors = MiuixButtonDefaults.textButtonColorsPrimary(),
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-@Composable
 internal fun ReplayDialog(
     cur: Video,
     first: Video,
@@ -457,11 +304,7 @@ internal fun ReplayDialog(
     onFirst: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    if (LocalUiStyle.current == 1) {
-        MiuixReplayDialog(cur, first, queueSize, onThis, onFirst, onDismiss)
-    } else {
-        MaterialReplayDialog(cur, first, queueSize, onThis, onFirst, onDismiss)
-    }
+    MaterialReplayDialog(cur, first, queueSize, onThis, onFirst, onDismiss)
 }
 
 @Composable
@@ -568,7 +411,7 @@ private fun ReplayMediaCard(
     val cardBg = if (primary) cs.primaryContainer.copy(alpha = 0.7f) else cs.surfaceContainer
     val borderColor = if (primary) cs.primary.copy(alpha = 0.65f) else cs.outlineVariant.copy(alpha = 0.45f)
     Column(
-        modifier.clip(RoundedCornerShape(20.dp)).background(cardBg).border(1.2.dp, borderColor, RoundedCornerShape(20.dp)).clickable(onClick = onClick).padding(10.dp),
+        modifier.tvFocusRing(RoundedCornerShape(20.dp), focusedWidth = 2.5.dp).clip(RoundedCornerShape(20.dp)).background(cardBg).border(1.2.dp, borderColor, RoundedCornerShape(20.dp)).clickable(onClick = onClick).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp)).background(Color(0xFF16161A))) {
@@ -601,103 +444,6 @@ private fun ReplayMediaCard(
             Text(v.name, style = MaterialTheme.typography.bodySmall, color = if (primary) cs.onPrimaryContainer.copy(alpha = 0.78f) else cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val meta = listOfNotNull(v.res.takeIf { it.isNotEmpty() }, fmtSize(v.size)).joinToString(" · ")
             Text(meta, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1)
-        }
-    }
-}
-
-@Composable
-private fun MiuixReplayDialog(
-    cur: Video,
-    first: Video,
-    queueSize: Int,
-    onThis: () -> Unit,
-    onFirst: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val mc = MiuixTheme.colorScheme
-    val canRestartQueue = queueSize > 1 && first.id != cur.id
-    val showState = remember { mutableStateOf(true) }
-
-    MiuixWindowDialog(
-        show = showState.value,
-        title = t("Replay"),
-        summary = if (canRestartQueue) t("{0} videos · Finished", queueSize) else t("Finished"),
-        onDismissRequest = onDismiss,
-        maxWidth = 440.dp,
-        insideMargin = DpSize(18.dp, 18.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            MiuixReplayCard(cur, t("Replay this video"), t("THIS VIDEO"), true, onThis)
-            if (canRestartQueue) {
-                MiuixReplayCard(first, t("Start from the first video"), t("FIRST VIDEO"), false, onFirst)
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MiuixTextButton(
-                    text = t("Close"),
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f),
-                )
-                MiuixButton(
-                    onClick = onThis,
-                    colors = MiuixButtonDefaults.buttonColorsPrimary(),
-                    modifier = Modifier.weight(1.3f),
-                ) {
-                    Icon("restart_alt", contentDescription = null, modifier = Modifier.size(18.dp), tint = mc.onPrimary, fill = true)
-                    Spacer(Modifier.width(6.dp))
-                    MiuixText(t("Replay"), fontWeight = FontWeight.SemiBold, color = mc.onPrimary)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MiuixReplayCard(
-    v: Video,
-    title: String,
-    badge: String,
-    primary: Boolean,
-    onClick: () -> Unit,
-) {
-    val mc = MiuixTheme.colorScheme
-    val th = rememberThumb(v)
-    MiuixCard(
-        colors = MiuixCardDefaults.defaultColors(color = if (primary) mc.primaryContainer.copy(alpha = 0.35f) else mc.surfaceContainerHigh),
-        cornerRadius = 18.dp,
-        onClick = onClick,
-    ) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Color(0xFF141418))) {
-                if (th != null) Image(th, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                else Icon("movie", contentDescription = null, modifier = Modifier.align(Alignment.Center).size(30.dp), tint = Color.White.copy(alpha = 0.7f), fill = true)
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xBB000000)))))
-                Box(
-                    Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(50))
-                        .background(if (primary) mc.primary else Color(0xAA000000))
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                ) {
-                    MiuixText(badge, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (primary) mc.onPrimary else Color.White)
-                }
-                Box(
-                    Modifier.align(Alignment.Center).size(42.dp).clip(CircleShape).background(Color(0x88000000)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(if (primary) "restart_alt" else "play_arrow", contentDescription = null, modifier = Modifier.size(24.dp), tint = Color.White, fill = true)
-                }
-                MiuixText(
-                    fmt(v.dur),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xAA000000)).padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-            }
-            Column(Modifier.padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                MiuixText(title, fontWeight = FontWeight.SemiBold, color = mc.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                MiuixText(v.name, fontSize = 13.sp, color = mc.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val meta = listOfNotNull(v.res.takeIf { it.isNotEmpty() }, fmtSize(v.size)).joinToString(" · ")
-                MiuixText(meta, fontSize = 11.sp, color = mc.onSurfaceVariantSummary, maxLines = 1)
-            }
         }
     }
 }
