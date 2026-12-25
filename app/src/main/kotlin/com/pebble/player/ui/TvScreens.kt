@@ -11,6 +11,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,11 +43,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -509,7 +512,7 @@ fun TvSettingsScreen(
     var selectedId by remember { mutableStateOf("appearance") }
     val activeCat = cats.firstOrNull { it.id == selectedId } ?: cats.first()
     val catRequesters = remember(cats) { cats.associate { it.id to FocusRequester() } }
-    var lastCatHasFocus by remember { mutableStateOf(false) }
+    val currentSelectedId by rememberUpdatedState(selectedId)
 
     Row(
         Modifier
@@ -522,13 +525,15 @@ fun TvSettingsScreen(
             Modifier
                 .width(292.dp)
                 .fillMaxHeight()
-                .onFocusChanged { fs ->
-                    val now = fs.hasFocus
-                    if (now && !lastCatHasFocus) {
-                        catRequesters[selectedId]?.let { runCatching { it.requestFocus() } }
+                .focusProperties {
+                    onEnter = {
+                        val target = catRequesters[currentSelectedId]
+                        if (target != null) {
+                            runCatching { target.requestFocus() }
+                        }
                     }
-                    lastCatHasFocus = now
                 }
+                .focusGroup()
                 .clip(RoundedCornerShape(28.dp))
                 .background(tvP.panel)
                 .border(1.dp, tvP.cardBorder, RoundedCornerShape(28.dp))

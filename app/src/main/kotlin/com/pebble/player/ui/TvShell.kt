@@ -19,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,11 +50,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -244,7 +247,7 @@ private fun TvSidebar(
     val tvP = rememberTvPalette()
     val accent = MaterialTheme.colorScheme.primary
     val navRequesters = remember { TV_NAV_ITEMS.associate { it.id to FocusRequester() } }
-    var lastHasFocus by remember { mutableStateOf(false) }
+    val currentActiveTab by rememberUpdatedState(activeTab)
     val width by animateDpAsState(
         targetValue = if (expanded) 268.dp else 76.dp,
         animationSpec = if (lowRam) tween(0) else spring(dampingRatio = 0.82f, stiffness = 360f),
@@ -261,13 +264,17 @@ private fun TvSidebar(
             .width(width)
             .fillMaxHeight()
             .onFocusChanged { st ->
-                val now = st.hasFocus || st.isFocused
-                if (now && !lastHasFocus) {
-                    runCatching { navRequesters[activeTab]?.requestFocus() }
-                }
-                lastHasFocus = now
-                onExpandedChange(now)
+                onExpandedChange(st.hasFocus || st.isFocused)
             }
+            .focusProperties {
+                onEnter = {
+                    val target = navRequesters[currentActiveTab]
+                    if (target != null) {
+                        runCatching { target.requestFocus() }
+                    }
+                }
+            }
+            .focusGroup()
             .background(
                 Brush.horizontalGradient(
                     listOf(
