@@ -124,3 +124,71 @@ fun Modifier.tvFocusRing(
         }
         .then(if (ringColor.alpha > 0f) Modifier.border(focusedWidth, ringColor, shape) else Modifier)
 }
+
+/** Reactive TV color palette that follows Light mode, Dark mode, and Pure Black AMOLED mode. */
+data class TvPalette(
+    val isLight: Boolean,
+    val isAmoled: Boolean,
+    val bg: Color,
+    val panel: Color,
+    val card: Color,
+    val cardBorder: Color,
+    val text: Color,
+    val textMuted: Color,
+    val chipBg: Color,
+    val focusBg: Color,
+    val focusFg: Color,
+    val focusBorder: Color,
+)
+
+@Composable
+fun rememberTvPalette(): TvPalette {
+    val cs = MaterialTheme.colorScheme
+    val isLight = cs.background.red * 0.299f + cs.background.green * 0.587f + cs.background.blue * 0.114f > 0.5f
+    val isAmoled = !isLight && cs.background == Color.Black
+    return when {
+        isLight -> TvPalette(
+            isLight = true,
+            isAmoled = false,
+            bg = cs.background,
+            panel = cs.surfaceContainerLowest,
+            card = cs.surfaceContainer,
+            cardBorder = cs.outlineVariant.copy(alpha = 0.55f),
+            text = cs.onBackground,
+            textMuted = cs.onSurfaceVariant,
+            chipBg = cs.surfaceContainerHighest,
+            focusBg = cs.primary,
+            focusFg = cs.onPrimary,
+            focusBorder = cs.primary,
+        )
+        isAmoled -> TvPalette(
+            isLight = false,
+            isAmoled = true,
+            bg = Color.Black,
+            panel = Color(0xFF060606),
+            card = Color(0xFF101010),
+            cardBorder = Color.White.copy(alpha = 0.12f),
+            text = Color.White,
+            textMuted = Color.White.copy(alpha = 0.66f),
+            chipBg = Color.White.copy(alpha = 0.10f),
+            focusBg = Color.White,
+            focusFg = Color(0xFF0E0B18),
+            focusBorder = Color.White,
+        )
+        else -> TvPalette(
+            isLight = false,
+            isAmoled = false,
+            bg = Color(0xFF0A0812),
+            panel = Color(0xFF13101F),
+            card = Color.White.copy(alpha = 0.06f),
+            cardBorder = Color.White.copy(alpha = 0.09f),
+            text = Color.White,
+            textMuted = Color.White.copy(alpha = 0.65f),
+            chipBg = Color.White.copy(alpha = 0.10f),
+            focusBg = Color.White,
+            focusFg = Color(0xFF0E0B18),
+            focusBorder = Color.White,
+        )
+    }
+}
+

@@ -31,10 +31,8 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -48,6 +46,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +67,7 @@ private fun TvScreenHeader(
     subtitle: String,
     actions: @Composable () -> Unit = {},
 ) {
+    val tvP = rememberTvPalette()
     Row(
         Modifier
             .fillMaxWidth()
@@ -87,7 +88,7 @@ private fun TvScreenHeader(
         Column(Modifier.weight(1f)) {
             Text(
                 title,
-                color = Color.White,
+                color = tvP.text,
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 maxLines = 2,
@@ -95,7 +96,7 @@ private fun TvScreenHeader(
             )
             Text(
                 subtitle,
-                color = Color.White.copy(alpha = 0.65f),
+                color = tvP.textMuted,
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -114,23 +115,24 @@ private fun TvChip(
     icon: String? = null,
     onClick: () -> Unit,
 ) {
+    val tvP = rememberTvPalette()
     val accent = MaterialTheme.colorScheme.primary
     val lowRam = LocalLowRam.current
     var focused by remember { mutableStateOf(false) }
     val bg by animateColorAsState(
         targetValue = when {
-            focused -> Color.White
-            selected -> accent.copy(alpha = 0.28f)
-            else -> Color.White.copy(alpha = 0.08f)
+            focused -> tvP.focusBg
+            selected -> accent.copy(alpha = if (tvP.isLight) 0.16f else 0.28f)
+            else -> tvP.chipBg
         },
         animationSpec = tween(if (lowRam) 0 else 130),
         label = "tvChipBg",
     )
     val fg by animateColorAsState(
         targetValue = when {
-            focused -> Color(0xFF0E0B18)
+            focused -> tvP.focusFg
             selected -> accent
-            else -> Color.White.copy(alpha = 0.85f)
+            else -> tvP.text.copy(alpha = 0.88f)
         },
         animationSpec = tween(if (lowRam) 0 else 130),
         label = "tvChipFg",
@@ -143,7 +145,7 @@ private fun TvChip(
             .background(bg)
             .border(
                 width = if (focused) 2.dp else 1.dp,
-                color = if (focused) Color.White else if (selected) accent.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.12f),
+                color = if (focused) tvP.focusBorder else if (selected) accent.copy(alpha = 0.6f) else tvP.cardBorder,
                 shape = RoundedCornerShape(21.dp),
             )
             .clickable(onClick = onClick)
@@ -158,16 +160,17 @@ private fun TvChip(
 
 @Composable
 private fun TvEmptyState(icon: String, title: String, subtitle: String) {
+    val tvP = rememberTvPalette()
     Box(Modifier.fillMaxSize().padding(48.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(
-                Modifier.size(72.dp).clip(RoundedCornerShape(22.dp)).background(Color.White.copy(alpha = 0.08f)),
+                Modifier.size(72.dp).clip(RoundedCornerShape(22.dp)).background(tvP.chipBg),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(icon, null, Modifier.size(34.dp), tint = MaterialTheme.colorScheme.primary)
             }
-            Text(title, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.bodyMedium)
+            Text(title, color = tvP.text, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = tvP.textMuted, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -375,16 +378,17 @@ fun TvFavoritesScreen(
                 TvActionPill(t("Play all"), "play_arrow", primary = true, height = 42.dp) {
                     onPlay(favs.first(), favs)
                 }
+                val tvP = rememberTvPalette()
                 Box(
                     Modifier
                         .size(42.dp)
-                        .tvFocusRing(CircleShape, focusedColor = Color.White, focusedWidth = 2.dp)
+                        .tvFocusRing(CircleShape, focusedColor = tvP.focusBorder, focusedWidth = 2.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.12f))
+                        .background(tvP.chipBg)
                         .clickable { confirm = true },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon("delete_sweep", t("Clear all"), Modifier.size(20.dp), tint = Color.White)
+                    Icon("delete_sweep", t("Clear all"), Modifier.size(20.dp), tint = tvP.text)
                 }
             }
         }
@@ -489,6 +493,7 @@ fun TvSettingsScreen(
     onRescan: () -> Unit,
     onClearAll: () -> Unit,
 ) {
+    val tvP = rememberTvPalette()
     val lowRam = LocalLowRam.current
     val accent = MaterialTheme.colorScheme.primary
     val cats = remember(prefs.lang) {
@@ -503,6 +508,8 @@ fun TvSettingsScreen(
     }
     var selectedId by remember { mutableStateOf("appearance") }
     val activeCat = cats.firstOrNull { it.id == selectedId } ?: cats.first()
+    val catRequesters = remember(cats) { cats.associate { it.id to FocusRequester() } }
+    var lastCatHasFocus by remember { mutableStateOf(false) }
 
     Row(
         Modifier
@@ -515,9 +522,16 @@ fun TvSettingsScreen(
             Modifier
                 .width(292.dp)
                 .fillMaxHeight()
+                .onFocusChanged { fs ->
+                    val now = fs.hasFocus
+                    if (now && !lastCatHasFocus) {
+                        catRequesters[selectedId]?.let { runCatching { it.requestFocus() } }
+                    }
+                    lastCatHasFocus = now
+                }
                 .clip(RoundedCornerShape(28.dp))
-                .background(Color(0xFF13101F))
-                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(28.dp))
+                .background(tvP.panel)
+                .border(1.dp, tvP.cardBorder, RoundedCornerShape(28.dp))
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -526,8 +540,16 @@ fun TvSettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                StaticMark(32.dp)
-                Text(t("Settings"), color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(accent.copy(alpha = if (tvP.isLight) 0.16f else 0.24f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon("settings", null, Modifier.size(22.dp), tint = accent)
+                }
+                Text(t("Settings"), color = tvP.text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(4.dp))
             cats.forEach { cat ->
@@ -535,8 +557,8 @@ fun TvSettingsScreen(
                 var focused by remember { mutableStateOf(false) }
                 val bg by animateColorAsState(
                     targetValue = when {
-                        focused -> Color.White
-                        sel -> accent.copy(alpha = 0.24f)
+                        focused -> tvP.focusBg
+                        sel -> accent.copy(alpha = if (tvP.isLight) 0.14f else 0.24f)
                         else -> Color.Transparent
                     },
                     animationSpec = tween(if (lowRam) 0 else 130),
@@ -544,16 +566,18 @@ fun TvSettingsScreen(
                 )
                 val fg by animateColorAsState(
                     targetValue = when {
-                        focused -> Color(0xFF0E0B18)
+                        focused -> tvP.focusFg
                         sel -> accent
-                        else -> Color.White.copy(alpha = 0.85f)
+                        else -> tvP.text.copy(alpha = 0.88f)
                     },
                     animationSpec = tween(if (lowRam) 0 else 130),
                     label = "tvSetCatFg",
                 )
+                val req = catRequesters[cat.id]
                 Row(
                     Modifier
                         .fillMaxWidth()
+                        .then(if (req != null) Modifier.focusRequester(req) else Modifier)
                         .onFocusChanged { focused = it.isFocused || it.hasFocus }
                         .clip(RoundedCornerShape(20.dp))
                         .background(bg)
@@ -567,7 +591,7 @@ fun TvSettingsScreen(
                         Text(cat.title, color = fg, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2)
                         Text(
                             cat.sub,
-                            color = fg.copy(alpha = if (focused) 0.72f else 0.6f),
+                            color = fg.copy(alpha = if (focused) 0.78f else 0.62f),
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 2,
                         )
@@ -576,14 +600,14 @@ fun TvSettingsScreen(
             }
         }
 
-        // Right detail pane using dedicated non-jumping TV settings rows.
+        // Right detail pane using dedicated non-jumping, auto-scrolling TV settings LazyColumn.
         Column(
             Modifier
                 .weight(1f)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(28.dp))
-                .background(Color(0xFF13101F))
-                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(28.dp))
+                .background(tvP.panel)
+                .border(1.dp, tvP.cardBorder, RoundedCornerShape(28.dp))
                 .padding(horizontal = 24.dp, vertical = 20.dp),
         ) {
             Row(
@@ -595,14 +619,14 @@ fun TvSettingsScreen(
                     Modifier
                         .size(40.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(accent.copy(alpha = 0.22f)),
+                        .background(accent.copy(alpha = if (tvP.isLight) 0.16f else 0.22f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(activeCat.icon, null, Modifier.size(22.dp), tint = accent)
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(activeCat.title, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text(activeCat.sub, color = Color.White.copy(alpha = 0.62f), style = MaterialTheme.typography.bodySmall)
+                    Text(activeCat.title, color = tvP.text, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(activeCat.sub, color = tvP.textMuted, style = MaterialTheme.typography.bodySmall)
                 }
             }
             AnimatedContent(
@@ -619,21 +643,14 @@ fun TvSettingsScreen(
                 },
                 label = "tvSetPane",
             ) { id ->
-                Column(
-                    Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(end = 6.dp),
-                ) {
-                    TvSettingsPane(
-                        categoryId = id,
-                        prefs = prefs,
-                        store = store,
-                        all = all,
-                        onRescan = onRescan,
-                        onClearAll = onClearAll,
-                    )
-                }
+                TvSettingsPane(
+                    categoryId = id,
+                    prefs = prefs,
+                    store = store,
+                    all = all,
+                    onRescan = onRescan,
+                    onClearAll = onClearAll,
+                )
             }
         }
     }
@@ -641,11 +658,12 @@ fun TvSettingsScreen(
 
 @Composable
 internal fun TvPermissionPrompt(onAsk: () -> Unit) {
+    val tvP = rememberTvPalette()
     Box(Modifier.fillMaxSize().padding(48.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
             AppMark(96)
-            Text(t("Let Pebble find your videos"), style = MaterialTheme.typography.headlineMedium, color = Color.White, fontWeight = FontWeight.Bold)
-            Text(t("Pebble only reads video files on this device. Nothing is uploaded."), color = Color.White.copy(alpha = 0.7f))
+            Text(t("Let Pebble find your videos"), style = MaterialTheme.typography.headlineMedium, color = tvP.text, fontWeight = FontWeight.Bold)
+            Text(t("Pebble only reads video files on this device. Nothing is uploaded."), color = tvP.textMuted)
             TvActionPill(t("Allow access"), "check", primary = true, height = 54.dp, onClick = onAsk)
         }
     }

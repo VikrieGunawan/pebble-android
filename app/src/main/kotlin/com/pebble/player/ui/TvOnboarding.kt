@@ -1,7 +1,11 @@
 package com.pebble.player.ui
 
+import android.net.Uri
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
@@ -105,43 +109,49 @@ fun TvTextField(
     val kb = LocalSoftwareKeyboardController.current
     val focusMgr = LocalFocusManager.current
     val lowRam = LocalLowRam.current
+    val tvP = rememberTvPalette()
     val shellFocus = remember { FocusRequester() }
     val inputFocus = remember { FocusRequester() }
     var editing by remember { mutableStateOf(false) }
+    var hadInputFocus by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
 
-    fun finishEditing() {
+    fun finishEditing(submit: Boolean = true) {
         editing = false
+        hadInputFocus = false
         kb?.hide()
-        focusMgr.clearFocus(force = false)
-        onSubmit()
-        runCatching { shellFocus.requestFocus() }
+        if (submit) {
+            focusMgr.clearFocus(force = false)
+            onSubmit()
+            runCatching { shellFocus.requestFocus() }
+        }
     }
 
     LaunchedEffect(editing) {
         if (editing) {
+            hadInputFocus = false
             delay(40)
             runCatching { inputFocus.requestFocus() }
             kb?.show()
         }
     }
 
-    BackHandler(editing) { finishEditing() }
+    BackHandler(editing) { finishEditing(submit = true) }
 
     val borderCol by animateColorAsState(
         targetValue = when {
             editing -> accent
-            focused -> Color.White
-            else -> Color.White.copy(alpha = 0.16f)
+            focused -> tvP.focusBorder
+            else -> tvP.cardBorder
         },
         animationSpec = tween(if (lowRam) 0 else 160),
         label = "tvFieldBorder",
     )
     val bgCol by animateColorAsState(
         targetValue = when {
-            editing -> Color(0xFF1F1C2E)
-            focused -> Color(0xFF231F36)
-            else -> Color.White.copy(alpha = 0.08f)
+            editing -> tvP.panel
+            focused -> tvP.card
+            else -> tvP.card
         },
         animationSpec = tween(if (lowRam) 0 else 160),
         label = "tvFieldBg",
@@ -163,7 +173,14 @@ fun TvTextField(
             .background(bgCol)
             .border(if (focused || editing) 2.5.dp else 1.dp, borderCol, RoundedCornerShape(height / 2))
             .focusRequester(shellFocus)
-            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .onFocusChanged { st ->
+                val now = st.isFocused || st.hasFocus
+                if (!now && editing && hadInputFocus) {
+                    // Navigating away with the remote cancels edit mode and restores the OK pill next time.
+                    finishEditing(submit = false)
+                }
+                focused = now
+            }
             .onPreviewKeyEvent { ev ->
                 if (ev.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
                 when (ev.nativeKeyEvent.keyCode) {
@@ -175,7 +192,7 @@ fun TvTextField(
                     }
                     KeyEvent.KEYCODE_BACK -> {
                         if (editing) {
-                            finishEditing()
+                            finishEditing(submit = true)
                             true
                         } else false
                     }
@@ -193,14 +210,14 @@ fun TvTextField(
             Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .background(if (focused || editing) accent else Color.White.copy(alpha = 0.12f)),
+                .background(if (focused || editing) accent else tvP.chipBg),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 leadingIcon,
                 null,
                 Modifier.size(20.dp),
-                tint = if (focused || editing) Color.White else Color.White.copy(alpha = 0.85f),
+                tint = if (focused || editing) Color.White else tvP.text,
             )
         }
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
@@ -208,7 +225,7 @@ fun TvTextField(
                 if (value.isEmpty()) {
                     Text(
                         placeholder,
-                        color = Color.White.copy(alpha = 0.45f),
+                        color = tvP.textMuted.copy(alpha = 0.7f),
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -219,26 +236,33 @@ fun TvTextField(
                     onValueChange = { onValueChange(it.take(maxLength)) },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.titleMedium.copy(
-                        color = Color.White,
+                        color = tvP.text,
                         fontWeight = FontWeight.SemiBold,
                     ),
                     cursorBrush = SolidColor(accent),
                     keyboardOptions = KeyboardOptions(imeAction = imeAction),
                     keyboardActions = KeyboardActions(
-                        onSearch = { finishEditing() },
-                        onDone = { finishEditing() },
-                        onGo = { finishEditing() },
+                        onSearch = { finishEditing(submit = true) },
+                        onDone = { finishEditing(submit = true) },
+                        onGo = { finishEditing(submit = true) },
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .focusRequester(inputFocus),
+                        .focusRequester(inputFocus)
+                        .onFocusChanged { st ->
+                            if (st.isFocused) {
+                                hadInputFocus = true
+                            } else if (editing && hadInputFocus) {
+                                finishEditing(submit = false)
+                            }
+                        },
                 )
             } else {
                 Text(
                     text = value.ifBlank { placeholder },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = if (value.isNotBlank()) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (value.isNotBlank()) Color.White else Color.White.copy(alpha = 0.56f),
+                    color = if (value.isNotBlank()) tvP.text else tvP.textMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -248,26 +272,26 @@ fun TvTextField(
             Box(
                 Modifier
                     .size(36.dp)
-                    .tvFocusRing(CircleShape, focusedColor = Color.White, focusedWidth = 2.dp)
+                    .tvFocusRing(CircleShape, focusedColor = tvP.focusBorder, focusedWidth = 2.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.14f))
+                    .background(tvP.chipBg)
                     .clickable { onValueChange("") },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon("close", t("Clear"), Modifier.size(18.dp), tint = Color.White)
+                Icon("close", t("Clear"), Modifier.size(18.dp), tint = tvP.text)
             }
         } else if (focused && !editing) {
             Box(
                 Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(Color.White.copy(alpha = 0.16f))
+                    .background(accent.copy(alpha = if (tvP.isLight) 0.16f else 0.25f))
                     .padding(horizontal = 12.dp, vertical = 5.dp),
             ) {
                 Text(
                     "OK",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color.White,
+                    color = if (tvP.isLight) accent else tvP.text,
                     letterSpacing = 0.8.sp,
                 )
             }
@@ -286,6 +310,7 @@ internal fun TvActionPill(
     onClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val tvP = rememberTvPalette()
     val lowRam = LocalLowRam.current
     var focused by remember { mutableStateOf(false) }
     val sc by animateFloatAsState(
@@ -295,18 +320,18 @@ internal fun TvActionPill(
     )
     val bg by animateColorAsState(
         targetValue = when {
-            focused -> Color.White
+            focused -> tvP.focusBg
             primary -> cs.primary
-            else -> Color.White.copy(alpha = 0.14f)
+            else -> tvP.chipBg
         },
         animationSpec = tween(if (lowRam) 0 else 150),
         label = "tvPillBg",
     )
     val fg by animateColorAsState(
         targetValue = when {
-            focused -> Color(0xFF0E0C16)
+            focused -> tvP.focusFg
             primary -> cs.onPrimary
-            else -> Color.White
+            else -> tvP.text
         },
         animationSpec = tween(if (lowRam) 0 else 150),
         label = "tvPillFg",
@@ -323,7 +348,7 @@ internal fun TvActionPill(
             .background(bg)
             .border(
                 width = if (focused) 2.5.dp else 1.dp,
-                color = if (focused) Color.White else Color.White.copy(alpha = if (primary) 0f else 0.14f),
+                color = if (focused) tvP.focusBorder else if (primary) Color.Transparent else tvP.cardBorder,
                 shape = RoundedCornerShape(height / 2),
             )
             .clickable(onClick = onClick)
@@ -389,27 +414,32 @@ fun TvOnboarding(prefs: Prefs, store: Store) {
         else -> t("Setting things up") to t("Ready to go")
     }
 
+    val tvP = rememberTvPalette()
+    var stepPickedPhoto by remember { mutableStateOf<Uri?>(null) }
+    val stepPhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { stepPickedPhoto = it }
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF090710)),
+            .background(tvP.bg),
     ) {
         // Atmospheric living-room glow using the selected accent color.
         Canvas(Modifier.fillMaxSize()) {
             drawRect(
                 Brush.radialGradient(
-                    colors = listOf(accent.copy(alpha = 0.28f), Color.Transparent),
+                    colors = listOf(accent.copy(alpha = if (tvP.isLight) 0.14f else 0.28f), Color.Transparent),
                     center = Offset(size.width * 0.14f, size.height * 0.2f),
                     radius = size.width * 0.72f,
                 ),
             )
-            drawRect(
-                Brush.radialGradient(
-                    colors = listOf(Color(0xFF7B61FF).copy(alpha = 0.18f), Color.Transparent),
-                    center = Offset(size.width * 0.88f, size.height * 0.86f),
-                    radius = size.width * 0.65f,
-                ),
-            )
+            if (!tvP.isAmoled) {
+                drawRect(
+                    Brush.radialGradient(
+                        colors = listOf(Color(0xFF7B61FF).copy(alpha = if (tvP.isLight) 0.08f else 0.18f), Color.Transparent),
+                        center = Offset(size.width * 0.88f, size.height * 0.86f),
+                        radius = size.width * 0.65f,
+                    ),
+                )
+            }
         }
 
         Column(
@@ -428,7 +458,7 @@ fun TvOnboarding(prefs: Prefs, store: Store) {
                     "Pebble",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = tvP.text,
                 )
                 Spacer(Modifier.weight(1f))
                 if (step < TV_ONB_LAST) {
@@ -443,7 +473,7 @@ fun TvOnboarding(prefs: Prefs, store: Store) {
                                 targetValue = when {
                                     i == step -> accent
                                     i < step -> accent.copy(alpha = 0.55f)
-                                    else -> Color.White.copy(alpha = 0.2f)
+                                    else -> tvP.chipBg
                                 },
                                 animationSpec = tween(if (lowRam) 0 else 180),
                                 label = "tvDotC",
@@ -476,8 +506,8 @@ fun TvOnboarding(prefs: Prefs, store: Store) {
                             Modifier
                                 .size(92.dp)
                                 .clip(RoundedCornerShape(28.dp))
-                                .background(Color.White.copy(alpha = 0.08f))
-                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(28.dp)),
+                                .background(tvP.card)
+                                .border(1.dp, tvP.cardBorder, RoundedCornerShape(28.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Avatar(profile, 66.dp)
@@ -490,14 +520,14 @@ fun TvOnboarding(prefs: Prefs, store: Store) {
                                 title,
                                 style = MaterialTheme.typography.headlineLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White,
+                                color = tvP.text,
                                 lineHeight = 40.sp,
                             )
                             Spacer(Modifier.height(10.dp))
                             Text(
                                 sub,
                                 style = MaterialTheme.typography.titleMedium,
-                                color = Color.White.copy(alpha = 0.72f),
+                                color = tvP.textMuted,
                                 lineHeight = 24.sp,
                             )
                         }
@@ -529,9 +559,9 @@ fun TvOnboarding(prefs: Prefs, store: Store) {
                         .weight(0.58f)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(32.dp))
-                        .background(Color(0xFF13101E).copy(alpha = 0.88f))
-                        .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(32.dp))
-                        .padding(32.dp),
+                        .background(tvP.panel.copy(alpha = 0.94f))
+                        .border(1.dp, tvP.cardBorder, RoundedCornerShape(32.dp))
+                        .padding(28.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     AnimatedContent(
@@ -551,7 +581,7 @@ fun TvOnboarding(prefs: Prefs, store: Store) {
                             Modifier
                                 .fillMaxWidth()
                                 .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
                             when (s) {
                                 0 -> {
@@ -565,7 +595,7 @@ fun TvOnboarding(prefs: Prefs, store: Store) {
                                     Text(
                                         t("Make Pebble work the way you like"),
                                         style = MaterialTheme.typography.headlineSmall,
-                                        color = Color.White,
+                                        color = tvP.text,
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -588,13 +618,13 @@ fun TvOnboarding(prefs: Prefs, store: Store) {
                                             Text(
                                                 profile.name.ifBlank { t("Guest") },
                                                 style = MaterialTheme.typography.headlineSmall,
-                                                color = Color.White,
+                                                color = tvP.text,
                                                 fontWeight = FontWeight.Bold,
                                             )
                                             Text(
                                                 t("Your profile"),
                                                 style = MaterialTheme.typography.bodyMedium,
-                                                color = Color.White.copy(alpha = 0.65f),
+                                                color = tvP.textMuted,
                                             )
                                         }
                                     }
@@ -614,6 +644,20 @@ fun TvOnboarding(prefs: Prefs, store: Store) {
                                     }
                                 }
                                 2 -> {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        TvActionPill(t("Choose photo"), "photo_camera", height = 44.dp) {
+                                            stepPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                        }
+                                        if (profile.photo.isNotEmpty()) {
+                                            TvActionPill(t("Remove photo"), "close", height = 44.dp) {
+                                                profile = profile.copy(photo = "")
+                                            }
+                                        }
+                                    }
                                     EmojiColorPicker(profile, compact = true) { profile = it }
                                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                         TvActionPill(t("Back"), "arrow_back") { go(1) }
@@ -632,12 +676,12 @@ fun TvOnboarding(prefs: Prefs, store: Store) {
                                             Column(
                                                 Modifier
                                                     .weight(1f)
-                                                    .tvFocusRing(RoundedCornerShape(22.dp), focusedColor = Color.White, focusedWidth = 2.5.dp)
+                                                    .tvFocusRing(RoundedCornerShape(22.dp), focusedColor = tvP.focusBorder, focusedWidth = 2.5.dp)
                                                     .clip(RoundedCornerShape(22.dp))
-                                                    .background(if (sel) accent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.07f))
+                                                    .background(if (sel) accent.copy(alpha = 0.22f) else tvP.card)
                                                     .border(
                                                         1.5.dp,
-                                                        if (sel) accent else Color.White.copy(alpha = 0.12f),
+                                                        if (sel) accent else tvP.cardBorder,
                                                         RoundedCornerShape(22.dp),
                                                     )
                                                     .clickable { scope.launch { store.put(K.theme, id) } }
@@ -645,10 +689,10 @@ fun TvOnboarding(prefs: Prefs, store: Store) {
                                                 horizontalAlignment = Alignment.CenterHorizontally,
                                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                             ) {
-                                                Icon(icon, null, Modifier.size(26.dp), tint = if (sel) accent else Color.White)
+                                                Icon(icon, null, Modifier.size(26.dp), tint = if (sel) accent else tvP.text)
                                                 Text(
                                                     label,
-                                                    color = Color.White,
+                                                    color = tvP.text,
                                                     style = MaterialTheme.typography.labelLarge,
                                                     fontWeight = FontWeight.Bold,
                                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -698,48 +742,56 @@ fun TvOnboarding(prefs: Prefs, store: Store) {
             }
         }
     }
+    stepPickedPhoto?.let { u ->
+        CropDialog(u, onCancel = { stepPickedPhoto = null }, onDone = { bmp ->
+            profile = profile.copy(photo = saveProfilePhoto(ctx, bmp), emoji = "")
+            stepPickedPhoto = null
+        })
+    }
 }
 
 @Composable
 private fun TvInfoChip(icon: String, label: String) {
+    val tvP = rememberTvPalette()
     Row(
         Modifier
             .clip(RoundedCornerShape(50))
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(50))
+            .background(tvP.card)
+            .border(1.dp, tvP.cardBorder, RoundedCornerShape(50))
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(icon, null, Modifier.size(18.dp), tint = Color.White.copy(alpha = 0.9f))
-        Text(label, color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        Icon(icon, null, Modifier.size(18.dp), tint = tvP.text)
+        Text(label, color = tvP.text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
 private fun TvOnbToggle(icon: String, title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
+    val tvP = rememberTvPalette()
     Row(
         Modifier
             .fillMaxWidth()
-            .tvFocusRing(RoundedCornerShape(22.dp), focusedColor = Color.White, focusedWidth = 2.5.dp)
+            .tvFocusRing(RoundedCornerShape(22.dp), focusedColor = tvP.focusBorder, focusedWidth = 2.5.dp)
             .clip(RoundedCornerShape(22.dp))
-            .background(if (checked) accent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.06f))
-            .border(1.dp, if (checked) accent.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.1f), RoundedCornerShape(22.dp))
+            .background(if (checked) accent.copy(alpha = 0.16f) else tvP.card)
+            .border(1.dp, if (checked) accent.copy(alpha = 0.5f) else tvP.cardBorder, RoundedCornerShape(22.dp))
             .clickable { onChange(!checked) }
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Box(
-            Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(if (checked) accent else Color.White.copy(alpha = 0.12f)),
+            Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(if (checked) accent else tvP.chipBg),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, null, Modifier.size(22.dp), tint = Color.White)
+            Icon(icon, null, Modifier.size(22.dp), tint = if (checked) Color.White else tvP.text)
         }
         Column(Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-            Text(sub, color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.bodySmall)
+            Text(title, color = tvP.text, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            Text(sub, color = tvP.textMuted, style = MaterialTheme.typography.bodySmall)
         }
         PebbleSwitch(checked, onChange)
     }
@@ -748,6 +800,7 @@ private fun TvOnbToggle(icon: String, title: String, sub: String, checked: Boole
 @Composable
 private fun TvProcessingPane(prefs: Prefs, profile: Profile, store: Store, onFinished: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
+    val tvP = rememberTvPalette()
     val lowRam = LocalLowRam.current
     val labels = listOf(
         t("Saving your profile") to profile.name.ifBlank { t("Guest") },
@@ -787,7 +840,7 @@ private fun TvProcessingPane(prefs: Prefs, profile: Profile, store: Store, onFin
                 progress = { progress },
                 modifier = Modifier.fillMaxSize(),
                 color = accent,
-                trackColor = Color.White.copy(alpha = 0.14f),
+                trackColor = tvP.chipBg,
                 strokeWidth = 6.dp,
             )
             if (finished) {
@@ -809,7 +862,7 @@ private fun TvProcessingPane(prefs: Prefs, profile: Profile, store: Store, onFin
             else t("Setting things up"),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
-            color = Color.White,
+            color = tvP.text,
         )
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             labels.forEachIndexed { i, (label, v) ->
@@ -818,7 +871,7 @@ private fun TvProcessingPane(prefs: Prefs, profile: Profile, store: Store, onFin
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White.copy(alpha = if (ok) 0.1f else 0.04f))
+                        .background(if (ok) tvP.card else tvP.chipBg.copy(alpha = 0.45f))
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -827,14 +880,14 @@ private fun TvProcessingPane(prefs: Prefs, profile: Profile, store: Store, onFin
                         Modifier
                             .size(26.dp)
                             .clip(CircleShape)
-                            .background(if (ok) accent else Color.White.copy(alpha = 0.14f)),
+                            .background(if (ok) accent else tvP.chipBg),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (ok) Icon("check", null, Modifier.size(16.dp), tint = Color.White)
                     }
                     Text(
                         label,
-                        color = Color.White.copy(alpha = if (ok) 1f else 0.55f),
+                        color = tvP.text.copy(alpha = if (ok) 1f else 0.55f),
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f),
                         maxLines = 2,
@@ -852,42 +905,85 @@ private fun TvProcessingPane(prefs: Prefs, profile: Profile, store: Store, onFin
     }
 }
 
-/** Widescreen TV profile editor with OK-to-edit name field so D-pad never pops up the keyboard. */
+/** Compact widescreen TV profile editor with photo picker, OK-to-edit name field, and zero app logo inside. */
 @Composable
 fun TvProfileDialog(p: Profile, onDismiss: () -> Unit, onSave: (Profile) -> Unit) {
+    val ctx = LocalContext.current
+    val tvP = rememberTvPalette()
     var cur by remember { mutableStateOf(p) }
+    var picked by remember { mutableStateOf<Uri?>(null) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { picked = it }
     val accent = MaterialTheme.colorScheme.primary
+
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.72f))
-                .padding(horizontal = 56.dp, vertical = 32.dp),
+                .background(Color.Black.copy(alpha = if (tvP.isLight) 0.45f else 0.72f))
+                .padding(horizontal = 40.dp, vertical = 20.dp),
             contentAlignment = Alignment.Center,
         ) {
             Column(
                 Modifier
-                    .widthIn(max = 880.dp)
+                    .widthIn(max = 860.dp)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(32.dp))
-                    .background(Color(0xFF141120))
-                    .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(32.dp))
-                    .padding(32.dp),
-                verticalArrangement = Arrangement.spacedBy(22.dp),
+                    .heightIn(max = 620.dp)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(tvP.panel)
+                    .border(1.dp, tvP.cardBorder, RoundedCornerShape(28.dp))
+                    .padding(horizontal = 24.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    StaticMark(40.dp)
-                    Text(t("Your profile"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.weight(1f))
-                    TvActionPill(t("Cancel"), "close", height = 46.dp, onClick = onDismiss)
-                    TvActionPill(t("Save"), "check", primary = true, height = 46.dp) { onSave(cur) }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.Top) {
-                    Column(
-                        Modifier.width(260.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                // Header uses a profile/edit icon badge instead of the app logo.
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(accent.copy(alpha = 0.2f)),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Avatar(cur, 112.dp)
+                        Icon("edit", null, Modifier.size(20.dp), tint = accent)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            t("Your profile"),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = tvP.text,
+                        )
+                        Text(
+                            t("Tap the photo to change it"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tvP.textMuted,
+                        )
+                    }
+                    TvActionPill(t("Cancel"), "close", height = 42.dp, onClick = onDismiss)
+                    TvActionPill(t("Save"), "check", primary = true, height = 42.dp) { onSave(cur) }
+                }
+
+                Row(
+                    Modifier.weight(1f, fill = false).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(22.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    // Left compact profile card with circular photo avatar, photo actions, and OK-to-edit name.
+                    Column(
+                        Modifier
+                            .width(248.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(tvP.card)
+                            .border(1.dp, tvP.cardBorder, RoundedCornerShape(24.dp))
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        PhotoAvatar(cur, 96.dp) { path -> cur = cur.copy(photo = path, emoji = "") }
                         TvTextField(
                             value = cur.name,
                             onValueChange = { cur = cur.copy(name = it.take(24)) },
@@ -896,14 +992,47 @@ fun TvProfileDialog(p: Profile, onDismiss: () -> Unit, onSave: (Profile) -> Unit
                             imeAction = ImeAction.Done,
                             accent = accent,
                             modifier = Modifier.fillMaxWidth(),
+                            height = 48.dp,
                             maxLength = 24,
                         )
+                        TvActionPill(
+                            text = if (cur.photo.isEmpty()) t("Add photo") else t("Change photo"),
+                            icon = "photo_camera",
+                            height = 42.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }
+                        if (cur.photo.isNotEmpty()) {
+                            TvActionPill(
+                                text = t("Remove photo"),
+                                icon = "delete",
+                                height = 40.dp,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                cur = cur.copy(photo = "")
+                            }
+                        }
                     }
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+
+                    // Right scrollable emoji + color picker.
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState())
+                            .padding(bottom = 4.dp),
+                    ) {
                         EmojiColorPicker(cur, compact = true) { cur = it }
                     }
                 }
             }
         }
+    }
+
+    picked?.let { u ->
+        CropDialog(u, onCancel = { picked = null }, onDone = { bmp ->
+            cur = cur.copy(photo = saveProfilePhoto(ctx, bmp), emoji = "")
+            picked = null
+        })
     }
 }

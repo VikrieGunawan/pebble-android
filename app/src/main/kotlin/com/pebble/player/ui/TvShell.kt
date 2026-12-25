@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -52,6 +53,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -110,6 +113,7 @@ fun TvShell(
     libGridFor: @Composable (String) -> LazyGridState,
 ) {
     val lowRam = LocalLowRam.current
+    val tvP = rememberTvPalette()
     var sidebarExpanded by remember { mutableStateOf(false) }
 
     BackHandler(tab != 0) {
@@ -124,7 +128,7 @@ fun TvShell(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF0A0812)),
+            .background(tvP.bg),
     ) {
         // Content viewport sits behind the expandable TV sidebar with collapsed left inset.
         Box(
@@ -196,18 +200,19 @@ fun TvShell(
 
         // Smooth dim scrim right behind the sidebar when expanded via D-pad focus.
         val scrimAlpha by animateFloatAsState(
-            targetValue = if (sidebarExpanded) 0.55f else 0f,
+            targetValue = if (sidebarExpanded) 0.52f else 0f,
             animationSpec = tween(if (lowRam) 0 else 200),
             label = "tvSideScrim",
         )
         if (scrimAlpha > 0.01f) {
+            val scrimBase = if (tvP.isLight) tvP.text.copy(alpha = 0.25f) else Color.Black
             Box(
                 Modifier
                     .fillMaxSize()
                     .background(
                         Brush.horizontalGradient(
-                            0f to Color.Black.copy(alpha = scrimAlpha * 1.4f),
-                            0.45f to Color.Black.copy(alpha = scrimAlpha * 0.5f),
+                            0f to scrimBase.copy(alpha = scrimAlpha * (if (tvP.isLight) 0.5f else 1.4f)),
+                            0.45f to scrimBase.copy(alpha = scrimAlpha * (if (tvP.isLight) 0.18f else 0.5f)),
                             1f to Color.Transparent,
                         ),
                     ),
@@ -236,7 +241,10 @@ private fun TvSidebar(
     onProfile: () -> Unit,
 ) {
     val lowRam = LocalLowRam.current
+    val tvP = rememberTvPalette()
     val accent = MaterialTheme.colorScheme.primary
+    val navRequesters = remember { TV_NAV_ITEMS.associate { it.id to FocusRequester() } }
+    var lastHasFocus by remember { mutableStateOf(false) }
     val width by animateDpAsState(
         targetValue = if (expanded) 268.dp else 76.dp,
         animationSpec = if (lowRam) tween(0) else spring(dampingRatio = 0.82f, stiffness = 360f),
@@ -252,12 +260,19 @@ private fun TvSidebar(
         Modifier
             .width(width)
             .fillMaxHeight()
-            .onFocusChanged { onExpandedChange(it.hasFocus || it.isFocused) }
+            .onFocusChanged { st ->
+                val now = st.hasFocus || st.isFocused
+                if (now && !lastHasFocus) {
+                    runCatching { navRequesters[activeTab]?.requestFocus() }
+                }
+                lastHasFocus = now
+                onExpandedChange(now)
+            }
             .background(
                 Brush.horizontalGradient(
                     listOf(
-                        Color(0xFF0E0B18).copy(alpha = if (expanded) 0.96f else 0.86f),
-                        Color(0xFF0E0B18).copy(alpha = if (expanded) 0.88f else 0.56f),
+                        tvP.panel.copy(alpha = if (expanded) 0.98f else 0.92f),
+                        tvP.panel.copy(alpha = if (expanded) 0.92f else 0.72f),
                     ),
                 ),
             )
@@ -266,15 +281,17 @@ private fun TvSidebar(
     ) {
         // Brand header using the exact Pebble StaticMark app icon.
         Row(
-            Modifier.fillMaxWidth().padding(start = 5.dp),
+            Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            StaticMark(38.dp)
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                StaticMark(38.dp)
+            }
             if (expanded) {
                 Text(
                     "Pebble",
-                    color = Color.White,
+                    color = tvP.text,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -290,8 +307,8 @@ private fun TvSidebar(
                 var focused by remember { mutableStateOf(false) }
                 val bg by animateColorAsState(
                     targetValue = when {
-                        focused -> Color.White
-                        selected -> accent.copy(alpha = 0.24f)
+                        focused -> tvP.focusBg
+                        selected -> accent.copy(alpha = if (tvP.isLight) 0.16f else 0.24f)
                         else -> Color.Transparent
                     },
                     animationSpec = tween(if (lowRam) 0 else 140),
@@ -299,9 +316,9 @@ private fun TvSidebar(
                 )
                 val fg by animateColorAsState(
                     targetValue = when {
-                        focused -> Color(0xFF0D0B14)
+                        focused -> tvP.focusFg
                         selected -> accent
-                        else -> Color.White.copy(alpha = 0.72f)
+                        else -> tvP.textMuted
                     },
                     animationSpec = tween(if (lowRam) 0 else 140),
                     label = "tvNavFg",
@@ -310,15 +327,16 @@ private fun TvSidebar(
                     Modifier
                         .fillMaxWidth()
                         .height(48.dp)
+                        .focusRequester(navRequesters[item.id] ?: FocusRequester.Default)
                         .onFocusChanged { focused = it.isFocused || it.hasFocus }
                         .clip(RoundedCornerShape(24.dp))
                         .background(bg)
-                        .clickable { onSelectTab(item.id) }
-                        .padding(horizontal = 12.dp),
+                        .clickable { onSelectTab(item.id) },
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Icon(item.icon, item.label, Modifier.size(24.dp), tint = fg)
+                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        Icon(item.icon, item.label, Modifier.requiredSize(24.dp), tint = fg)
+                    }
                     if (expanded) {
                         Text(
                             item.label,
@@ -326,14 +344,16 @@ private fun TvSidebar(
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.SemiBold,
                             maxLines = 2,
-                            modifier = Modifier.graphicsLayer { alpha = labelAlpha },
+                            modifier = Modifier
+                                .padding(end = 14.dp)
+                                .graphicsLayer { alpha = labelAlpha },
                         )
                     }
                 }
             }
         }
 
-        // Profile button at bottom using the app's exact Avatar composable.
+        // Profile button at bottom using a guaranteed circular Avatar slot.
         var profFocused by remember { mutableStateOf(false) }
         Row(
             Modifier
@@ -341,23 +361,29 @@ private fun TvSidebar(
                 .height(48.dp)
                 .onFocusChanged { profFocused = it.isFocused || it.hasFocus }
                 .clip(RoundedCornerShape(24.dp))
-                .background(if (profFocused) Color.White.copy(alpha = 0.16f) else Color.Transparent)
-                .border(if (profFocused) 2.dp else 0.dp, if (profFocused) Color.White else Color.Transparent, RoundedCornerShape(24.dp))
-                .clickable(onClick = onProfile)
-                .padding(horizontal = 8.dp),
+                .background(if (profFocused) tvP.focusBg else Color.Transparent)
+                .border(
+                    width = if (profFocused) 2.dp else 0.dp,
+                    color = if (profFocused) tvP.focusBorder else Color.Transparent,
+                    shape = RoundedCornerShape(24.dp),
+                )
+                .clickable(onClick = onProfile),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Avatar(profile, 32.dp)
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Avatar(profile, 34.dp, Modifier.requiredSize(34.dp).clip(CircleShape))
+            }
             if (expanded) {
                 Text(
                     profile.name.ifBlank { t("Your profile") },
-                    color = Color.White,
+                    color = if (profFocused) tvP.focusFg else tvP.text,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.graphicsLayer { alpha = labelAlpha },
+                    modifier = Modifier
+                        .padding(end = 14.dp)
+                        .graphicsLayer { alpha = labelAlpha },
                 )
             }
         }
@@ -386,15 +412,16 @@ private fun TvHomeScreen(
     var focusedHero by remember { mutableStateOf<Video?>(null) }
     val hero = focusedHero ?: cont.firstOrNull() ?: recent.firstOrNull()
 
+    val tvP = rememberTvPalette()
     if (videos.isEmpty() || hero == null) {
         Box(Modifier.fillMaxSize().padding(48.dp), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Box(
-                    Modifier.size(84.dp).clip(RoundedCornerShape(26.dp)).background(Color.White.copy(alpha = 0.08f)),
+                    Modifier.size(84.dp).clip(RoundedCornerShape(26.dp)).background(tvP.card),
                     contentAlignment = Alignment.Center,
                 ) { Icon("movie", null, Modifier.size(42.dp), tint = MaterialTheme.colorScheme.primary) }
-                Text(t("No videos found"), style = MaterialTheme.typography.headlineMedium, color = Color.White, fontWeight = FontWeight.Bold)
-                Text(t("Add videos to your phone, then tap Scan again."), color = Color.White.copy(alpha = 0.68f))
+                Text(t("No videos found"), style = MaterialTheme.typography.headlineMedium, color = tvP.text, fontWeight = FontWeight.Bold)
+                Text(t("Add videos to your phone, then tap Scan again."), color = tvP.textMuted)
                 TvActionPill(t("Scan again"), "sync", primary = true, onClick = onRefresh)
             }
         }
@@ -405,7 +432,7 @@ private fun TvHomeScreen(
     val heroProg = prefs.progress[hero.uri.toString()]
     val heroIsCont = heroProg != null && heroProg.dur > 0 && heroProg.pos in 3000 until heroProg.dur - 5000
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(tvP.bg)) {
         // Full-bleed cinematic Hero artwork backdrop that smoothly crossfades as focus moves!
         Crossfade(
             targetState = hero,
@@ -426,18 +453,18 @@ private fun TvHomeScreen(
                     Box(
                         Modifier.fillMaxSize().background(
                             Brush.linearGradient(
-                                listOf(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), Color(0xFF141122)),
+                                listOf(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f), tvP.bg),
                             ),
                         ),
                     )
                 }
-                // Lush cinema scrims fading cleanly left and bottom into the dark canvas.
+                // Lush cinema scrims fading cleanly left and bottom into the active theme canvas.
                 Box(
                     Modifier.fillMaxSize().background(
                         Brush.horizontalGradient(
-                            0f to Color(0xFF0A0812),
-                            0.38f to Color(0xFF0A0812).copy(alpha = 0.85f),
-                            0.74f to Color(0xFF0A0812).copy(alpha = 0.25f),
+                            0f to tvP.bg,
+                            0.38f to tvP.bg.copy(alpha = 0.88f),
+                            0.74f to tvP.bg.copy(alpha = 0.28f),
                             1f to Color.Transparent,
                         ),
                     ),
@@ -445,10 +472,10 @@ private fun TvHomeScreen(
                 Box(
                     Modifier.fillMaxSize().background(
                         Brush.verticalGradient(
-                            0f to Color(0xFF0A0812).copy(alpha = 0.35f),
+                            0f to tvP.bg.copy(alpha = 0.35f),
                             0.55f to Color.Transparent,
-                            0.85f to Color(0xFF0A0812).copy(alpha = 0.82f),
-                            1f to Color(0xFF0A0812),
+                            0.85f to tvP.bg.copy(alpha = 0.84f),
+                            1f to tvP.bg,
                         ),
                     ),
                 )
@@ -486,7 +513,7 @@ private fun TvHomeScreen(
                         if (prefs.profile.name.isNotBlank()) {
                             Text(
                                 greeting() + ", ${prefs.profile.name}",
-                                color = Color.White.copy(alpha = 0.72f),
+                                color = tvP.textMuted,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -497,7 +524,7 @@ private fun TvHomeScreen(
                         hero.name,
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = tvP.text,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -519,12 +546,12 @@ private fun TvHomeScreen(
                                 progress = { (heroProg.pos.toFloat() / heroProg.dur).coerceIn(0f, 1f) },
                                 modifier = Modifier.weight(1f).height(5.dp).clip(CircleShape),
                                 color = MaterialTheme.colorScheme.primary,
-                                trackColor = Color.White.copy(alpha = 0.22f),
+                                trackColor = tvP.chipBg,
                                 drawStopIndicator = {},
                             )
                             Text(
                                 "${fmt(heroProg.pos)} / ${fmt(heroProg.dur)}",
-                                color = Color.White.copy(alpha = 0.8f),
+                                color = tvP.textMuted,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -560,13 +587,13 @@ private fun TvHomeScreen(
                         Box(
                             Modifier
                                 .size(50.dp)
-                                .tvFocusRing(CircleShape, focusedColor = Color.White, focusedWidth = 2.5.dp)
+                                .tvFocusRing(CircleShape, focusedColor = tvP.focusBorder, focusedWidth = 2.5.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.14f))
+                                .background(tvP.chipBg)
                                 .clickable { openMenu(hero) },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon("more_vert", t("More"), Modifier.size(22.dp), tint = Color.White)
+                            Icon("more_vert", t("More"), Modifier.size(22.dp), tint = tvP.text)
                         }
                     }
                 }
@@ -643,13 +670,14 @@ private fun TvHomeScreen(
 
 @Composable
 internal fun TvMetaTag(text: String) {
+    val tvP = rememberTvPalette()
     Box(
         Modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(Color.White.copy(alpha = 0.14f))
+            .background(tvP.chipBg)
             .padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
-        Text(text, color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+        Text(text, color = tvP.text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -659,6 +687,7 @@ private fun TvSwimlane(
     icon: String,
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
+    val tvP = rememberTvPalette()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             Modifier.padding(start = 36.dp, end = 28.dp),
@@ -668,7 +697,7 @@ private fun TvSwimlane(
             Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
             Text(
                 title,
-                color = Color.White,
+                color = tvP.text,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
             )
@@ -694,6 +723,7 @@ internal fun TvVideoCard(
 ) {
     val bmp = rememberThumb(v)
     val lowRam = LocalLowRam.current
+    val tvP = rememberTvPalette()
     var focused by remember { mutableStateOf(false) }
     val sc by animateFloatAsState(
         targetValue = if (focused && !lowRam) 1.07f else 1f,
@@ -701,7 +731,7 @@ internal fun TvVideoCard(
         label = "tvCardScale",
     )
     val borderCol by animateColorAsState(
-        targetValue = if (focused) Color.White else Color.White.copy(alpha = 0.08f),
+        targetValue = if (focused) tvP.focusBorder else tvP.cardBorder,
         animationSpec = tween(if (lowRam) 0 else 150),
         label = "tvCardBorder",
     )
@@ -785,7 +815,7 @@ internal fun TvVideoCard(
         Column(Modifier.padding(horizontal = 4.dp)) {
             Text(
                 v.name,
-                color = if (focused) Color.White else Color.White.copy(alpha = 0.9f),
+                color = if (focused) tvP.text else tvP.text.copy(alpha = 0.9f),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
                 maxLines = 1,
@@ -793,7 +823,7 @@ internal fun TvVideoCard(
             )
             Text(
                 listOfNotNull(v.res.takeIf { it.isNotBlank() }, v.folder.takeIf { it.isNotBlank() }).joinToString(" · "),
-                color = Color.White.copy(alpha = if (focused) 0.78f else 0.52f),
+                color = if (focused) tvP.textMuted else tvP.textMuted.copy(alpha = 0.78f),
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -805,6 +835,7 @@ internal fun TvVideoCard(
 @Composable
 internal fun TvFolderTile(name: String, count: Int, onClick: () -> Unit) {
     val lowRam = LocalLowRam.current
+    val tvP = rememberTvPalette()
     val accent = MaterialTheme.colorScheme.primary
     var focused by remember { mutableStateOf(false) }
     val sc by animateFloatAsState(
@@ -821,8 +852,8 @@ internal fun TvFolderTile(name: String, count: Int, onClick: () -> Unit) {
             }
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clip(RoundedCornerShape(20.dp))
-            .background(if (focused) Color.White else Color.White.copy(alpha = 0.08f))
-            .border(if (focused) 2.5.dp else 1.dp, if (focused) Color.White else Color.White.copy(alpha = 0.1f), RoundedCornerShape(20.dp))
+            .background(if (focused) tvP.focusBg else tvP.card)
+            .border(if (focused) 2.5.dp else 1.dp, if (focused) tvP.focusBorder else tvP.cardBorder, RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -832,15 +863,15 @@ internal fun TvFolderTile(name: String, count: Int, onClick: () -> Unit) {
             Modifier
                 .size(46.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(if (focused) accent else accent.copy(alpha = 0.24f)),
+                .background(if (focused) accent.copy(alpha = 0.22f) else accent.copy(alpha = 0.18f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon("folder", null, Modifier.size(24.dp), tint = if (focused) Color.White else accent)
+            Icon("folder", null, Modifier.size(24.dp), tint = if (focused && tvP.isLight) tvP.focusFg else accent)
         }
         Column(Modifier.weight(1f)) {
             Text(
                 name,
-                color = if (focused) Color(0xFF0E0B18) else Color.White,
+                color = if (focused) tvP.focusFg else tvP.text,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -848,7 +879,7 @@ internal fun TvFolderTile(name: String, count: Int, onClick: () -> Unit) {
             )
             Text(
                 videoCount(count),
-                color = if (focused) Color(0xFF3E3852) else Color.White.copy(alpha = 0.62f),
+                color = if (focused) tvP.focusFg.copy(alpha = 0.75f) else tvP.textMuted,
                 style = MaterialTheme.typography.bodySmall,
             )
         }
