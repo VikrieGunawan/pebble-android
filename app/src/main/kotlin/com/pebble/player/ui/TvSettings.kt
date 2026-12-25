@@ -86,26 +86,8 @@ private val TV_HOLDS = listOf(1.5f, 2f, 2.5f, 3f)
  * so rows and About cards never get clipped or squeezed against the top/bottom viewport edge.
  */
 @Composable
-private fun Modifier.tvAutoScrollOnFocus(focused: Boolean, extraPadDp: Int = 28): Modifier {
-    val br = remember { BringIntoViewRequester() }
-    val density = LocalDensity.current
-    var itemSize by remember { mutableStateOf(IntSize.Zero) }
-    val padPx = with(density) { extraPadDp.dp.toPx() }
-    LaunchedEffect(focused) {
-        if (focused) {
-            val rect = Rect(
-                left = 0f,
-                top = -padPx,
-                right = itemSize.width.toFloat().coerceAtLeast(1f),
-                bottom = (itemSize.height.toFloat().coerceAtLeast(1f)) + padPx,
-            )
-            runCatching { br.bringIntoView(rect) }
-        }
-    }
-    return this
-        .onSizeChanged { itemSize = it }
-        .bringIntoViewRequester(br)
-}
+private fun Modifier.tvAutoScrollOnFocus(focused: Boolean, extraPadDp: Int = 28): Modifier =
+    this.tvAutoScroll(focused, extraPadDp)
 
 /**
  * Dedicated Android TV / Google TV settings pane.
@@ -341,7 +323,7 @@ private fun TvSettingRow(
     )
 
     val interactionMod = if (enabled) {
-        Modifier.clickable(onClick = onClick)
+        Modifier.tvClickable(onClick = onClick)
     } else {
         Modifier.focusable()
     }
@@ -350,7 +332,7 @@ private fun TvSettingRow(
         Modifier
             .fillMaxWidth()
             .tvAutoScrollOnFocus(focused)
-            .alpha(if (enabled) 1f else if (focused) 0.72f else 0.48f)
+            .alpha(if (enabled) 1f else if (focused) 0.78f else 0.48f)
             .graphicsLayer {
                 scaleX = sc
                 scaleY = sc
@@ -358,14 +340,12 @@ private fun TvSettingRow(
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clip(RoundedCornerShape(20.dp))
             .background(bg)
-            .border(
-                width = if (focused) 2.dp else 1.dp,
-                color = when {
-                    focused && enabled -> tvP.focusBorder
-                    focused && !enabled -> accent.copy(alpha = 0.85f)
-                    else -> tvP.cardBorder
-                },
+            .tvFocusHalo(
+                focused = focused,
                 shape = RoundedCornerShape(20.dp),
+                accent = accent,
+                idleBorder = tvP.cardBorder,
+                borderWidth = 2.dp,
             )
             .then(interactionMod)
             .padding(horizontal = 18.dp, vertical = 14.dp),
@@ -481,7 +461,7 @@ private fun TvSettingToggle(
     val titleColor = if (focused && enabled) tvP.focusFg else tvP.text
     val subColor = if (focused && enabled) tvP.focusFg.copy(alpha = 0.78f) else tvP.textMuted
     val interactionMod = if (enabled) {
-        Modifier.clickable { onChange(!checked) }
+        Modifier.tvClickable { onChange(!checked) }
     } else {
         Modifier.focusable()
     }
@@ -490,7 +470,7 @@ private fun TvSettingToggle(
         Modifier
             .fillMaxWidth()
             .tvAutoScrollOnFocus(focused)
-            .alpha(if (enabled) 1f else if (focused) 0.72f else 0.48f)
+            .alpha(if (enabled) 1f else if (focused) 0.78f else 0.48f)
             .graphicsLayer {
                 scaleX = sc
                 scaleY = sc
@@ -498,15 +478,12 @@ private fun TvSettingToggle(
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clip(RoundedCornerShape(20.dp))
             .background(bg)
-            .border(
-                width = if (focused) 2.dp else 1.dp,
-                color = when {
-                    focused && enabled -> tvP.focusBorder
-                    focused && !enabled -> accent.copy(alpha = 0.85f)
-                    checked && enabled -> accent.copy(alpha = 0.35f)
-                    else -> tvP.cardBorder
-                },
+            .tvFocusHalo(
+                focused = focused,
                 shape = RoundedCornerShape(20.dp),
+                accent = accent,
+                idleBorder = if (checked && enabled) accent.copy(alpha = 0.35f) else tvP.cardBorder,
+                borderWidth = 2.dp,
             )
             .then(interactionMod)
             .padding(horizontal = 18.dp, vertical = 14.dp),
@@ -757,12 +734,15 @@ private fun TvAppearanceSection(
                             .onFocusChanged { focused = it.isFocused || it.hasFocus }
                             .clip(CircleShape)
                             .background(Color(argb))
-                            .border(
-                                width = if (focused) 3.5.dp else if (sel) 2.5.dp else 1.dp,
-                                color = if (focused) tvP.focusBorder else if (sel) tvP.text.copy(alpha = 0.9f) else tvP.cardBorder,
+                            .tvFocusHalo(
+                                focused = focused,
                                 shape = CircleShape,
+                                accent = Color.White,
+                                idleBorder = if (sel) tvP.text.copy(alpha = 0.9f) else tvP.cardBorder,
+                                borderWidth = 3.dp,
+                                idleWidth = if (sel) 2.5.dp else 1.dp,
                             )
-                            .clickable { onPut(K.accent, argb) },
+                            .tvClickable { onPut(K.accent, argb) },
                         contentAlignment = Alignment.Center,
                     ) {
                         if (sel) Icon("check", name, Modifier.size(22.dp), tint = Color.White)

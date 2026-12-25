@@ -344,10 +344,12 @@ private fun MainFlow(app: PebbleApp, prefs: Prefs, openUri: Uri?, onOpenConsumed
         }
         }
         folderMenu?.let { p ->
-            FolderMenuSheet(p, visible, prefs, app.store, onPlay = ::play, onOpen = { openFolder(p); tab = 1 }, onDismiss = { folderMenu = null })
+            if (isTvRoot) TvFolderMenuDialog(p, visible, prefs, app.store, onPlay = ::play, onOpen = { openFolder(p); tab = 1 }, onDismiss = { folderMenu = null })
+            else FolderMenuSheet(p, visible, prefs, app.store, onPlay = ::play, onOpen = { openFolder(p); tab = 1 }, onDismiss = { folderMenu = null })
         }
         menuFor?.let { v ->
-            VideoMenuSheet(v, prefs, app.store, onPlay = { play(v, visible) }, onRescan = { rescan++ }, onDismiss = { menuFor = null })
+            if (isTvRoot) TvVideoMenuDialog(v, prefs, app.store, onPlay = { play(v, visible) }, onRescan = { rescan++ }, onDismiss = { menuFor = null })
+            else VideoMenuSheet(v, prefs, app.store, onPlay = { play(v, visible) }, onRescan = { rescan++ }, onDismiss = { menuFor = null })
         }
         playing?.let { v ->
             PredictiveBack(true, { playing = null }) {

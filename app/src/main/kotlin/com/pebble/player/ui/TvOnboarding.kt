@@ -199,7 +199,7 @@ fun TvTextField(
                     else -> false
                 }
             }
-            .clickable {
+            .tvClickable {
                 if (!editing) editing = true
             }
             .padding(horizontal = 16.dp),
@@ -275,7 +275,7 @@ fun TvTextField(
                     .tvFocusRing(CircleShape, focusedColor = tvP.focusBorder, focusedWidth = 2.dp)
                     .clip(CircleShape)
                     .background(tvP.chipBg)
-                    .clickable { onValueChange("") },
+                    .tvClickable { onValueChange("") },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon("close", t("Clear"), Modifier.size(18.dp), tint = tvP.text)
@@ -344,14 +344,17 @@ internal fun TvActionPill(
                 scaleY = sc
             }
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .tvAutoScroll(focused, extraPadDp = 16)
             .clip(RoundedCornerShape(height / 2))
             .background(bg)
-            .border(
-                width = if (focused) 2.5.dp else 1.dp,
-                color = if (focused) tvP.focusBorder else if (primary) Color.Transparent else tvP.cardBorder,
+            .tvFocusHalo(
+                focused = focused,
                 shape = RoundedCornerShape(height / 2),
+                accent = cs.primary,
+                idleBorder = if (primary) Color.Transparent else tvP.cardBorder,
+                borderWidth = 2.5.dp,
             )
-            .clickable(onClick = onClick)
+            .tvClickable(onClick = onClick)
             .padding(horizontal = 24.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -613,7 +616,9 @@ fun TvOnboarding(prefs: Prefs, store: Store) {
                                 }
                                 1 -> {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                                        Avatar(profile, 72.dp)
+                                        TvPhotoAvatar(profile, 78.dp) {
+                                            stepPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                        }
                                         Column {
                                             Text(
                                                 profile.name.ifBlank { t("Guest") },
@@ -646,15 +651,37 @@ fun TvOnboarding(prefs: Prefs, store: Store) {
                                 2 -> {
                                     Row(
                                         Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(18.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        TvActionPill(t("Choose photo"), "photo_camera", height = 44.dp) {
+                                        TvPhotoAvatar(profile, 84.dp) {
                                             stepPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                         }
-                                        if (profile.photo.isNotEmpty()) {
-                                            TvActionPill(t("Remove photo"), "close", height = 44.dp) {
-                                                profile = profile.copy(photo = "")
+                                        Column(
+                                            Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Text(
+                                                t("Tap the photo to change it"),
+                                                color = tvP.textMuted,
+                                                style = MaterialTheme.typography.bodySmall,
+                                            )
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                TvActionPill(
+                                                    text = if (profile.photo.isEmpty()) t("Choose photo") else t("Change photo"),
+                                                    icon = "photo_camera",
+                                                    height = 42.dp,
+                                                ) {
+                                                    stepPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                                }
+                                                if (profile.photo.isNotEmpty()) {
+                                                    TvActionPill(t("Remove photo"), "close", height = 42.dp) {
+                                                        profile = profile.copy(photo = "")
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -673,26 +700,37 @@ fun TvOnboarding(prefs: Prefs, store: Store) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                         modes.forEach { (id, icon, label) ->
                                             val sel = prefs.theme == id
+                                            var modeFocused by remember { mutableStateOf(false) }
                                             Column(
                                                 Modifier
                                                     .weight(1f)
-                                                    .tvFocusRing(RoundedCornerShape(22.dp), focusedColor = tvP.focusBorder, focusedWidth = 2.5.dp)
+                                                    .onFocusChanged { modeFocused = it.isFocused || it.hasFocus }
+                                                    .tvAutoScroll(modeFocused, extraPadDp = 16)
                                                     .clip(RoundedCornerShape(22.dp))
-                                                    .background(if (sel) accent.copy(alpha = 0.22f) else tvP.card)
-                                                    .border(
-                                                        1.5.dp,
-                                                        if (sel) accent else tvP.cardBorder,
-                                                        RoundedCornerShape(22.dp),
+                                                    .background(
+                                                        when {
+                                                            modeFocused -> tvP.focusBg
+                                                            sel -> accent.copy(alpha = 0.22f)
+                                                            else -> tvP.card
+                                                        },
                                                     )
-                                                    .clickable { scope.launch { store.put(K.theme, id) } }
+                                                    .tvFocusHalo(
+                                                        focused = modeFocused,
+                                                        shape = RoundedCornerShape(22.dp),
+                                                        accent = accent,
+                                                        idleBorder = if (sel) accent else tvP.cardBorder,
+                                                        borderWidth = 2.5.dp,
+                                                        idleWidth = 1.5.dp,
+                                                    )
+                                                    .tvClickable { scope.launch { store.put(K.theme, id) } }
                                                     .padding(vertical = 16.dp, horizontal = 10.dp),
                                                 horizontalAlignment = Alignment.CenterHorizontally,
                                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                             ) {
-                                                Icon(icon, null, Modifier.size(26.dp), tint = if (sel) accent else tvP.text)
+                                                Icon(icon, null, Modifier.size(26.dp), tint = if (modeFocused) tvP.focusFg else if (sel) accent else tvP.text)
                                                 Text(
                                                     label,
-                                                    color = tvP.text,
+                                                    color = if (modeFocused) tvP.focusFg else tvP.text,
                                                     style = MaterialTheme.typography.labelLarge,
                                                     fontWeight = FontWeight.Bold,
                                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -774,27 +812,41 @@ private fun TvInfoChip(icon: String, label: String) {
 private fun TvOnbToggle(icon: String, title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     val tvP = rememberTvPalette()
+    var focused by remember { mutableStateOf(false) }
     Row(
         Modifier
             .fillMaxWidth()
-            .tvFocusRing(RoundedCornerShape(22.dp), focusedColor = tvP.focusBorder, focusedWidth = 2.5.dp)
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .tvAutoScroll(focused, extraPadDp = 16)
             .clip(RoundedCornerShape(22.dp))
-            .background(if (checked) accent.copy(alpha = 0.16f) else tvP.card)
-            .border(1.dp, if (checked) accent.copy(alpha = 0.5f) else tvP.cardBorder, RoundedCornerShape(22.dp))
-            .clickable { onChange(!checked) }
+            .background(if (focused) tvP.focusBg else if (checked) accent.copy(alpha = 0.16f) else tvP.card)
+            .tvFocusHalo(
+                focused = focused,
+                shape = RoundedCornerShape(22.dp),
+                accent = accent,
+                idleBorder = if (checked) accent.copy(alpha = 0.5f) else tvP.cardBorder,
+                borderWidth = 2.5.dp,
+            )
+            .tvClickable { onChange(!checked) }
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Box(
-            Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(if (checked) accent else tvP.chipBg),
+            Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(
+                when {
+                    focused -> Color.White.copy(alpha = 0.22f)
+                    checked -> accent
+                    else -> tvP.chipBg
+                },
+            ),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, null, Modifier.size(22.dp), tint = if (checked) Color.White else tvP.text)
+            Icon(icon, null, Modifier.size(22.dp), tint = if (focused || checked) Color.White else tvP.text)
         }
         Column(Modifier.weight(1f)) {
-            Text(title, color = tvP.text, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-            Text(sub, color = tvP.textMuted, style = MaterialTheme.typography.bodySmall)
+            Text(title, color = if (focused) tvP.focusFg else tvP.text, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            Text(sub, color = if (focused) tvP.focusFg.copy(alpha = 0.85f) else tvP.textMuted, style = MaterialTheme.typography.bodySmall)
         }
         PebbleSwitch(checked, onChange)
     }
@@ -986,7 +1038,9 @@ fun TvProfileDialog(p: Profile, onDismiss: () -> Unit, onSave: (Profile) -> Unit
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        PhotoAvatar(cur, 96.dp) { path -> cur = cur.copy(photo = path, emoji = "") }
+                        TvPhotoAvatar(cur, 100.dp) {
+                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }
                         TvTextField(
                             value = cur.name,
                             onValueChange = { cur = cur.copy(name = it.take(24)) },
@@ -1039,3 +1093,64 @@ fun TvProfileDialog(p: Profile, onDismiss: () -> Unit, onSave: (Profile) -> Unit
         })
     }
 }
+
+/** TV-focusable circular profile avatar with camera badge and vivid accent glow ring. */
+@Composable
+internal fun TvPhotoAvatar(
+    profile: Profile,
+    size: Dp,
+    onClick: () -> Unit,
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val tvP = rememberTvPalette()
+    val lowRam = LocalLowRam.current
+    var focused by remember { mutableStateOf(false) }
+    val sc by animateFloatAsState(
+        targetValue = if (focused && !lowRam) 1.07f else 1f,
+        animationSpec = if (lowRam) tween(0) else spring(dampingRatio = 0.72f, stiffness = 420f),
+        label = "tvPhotoAvatarScale",
+    )
+    val badgeSize = (size * 0.34f).coerceIn(28.dp, 36.dp)
+    Box(
+        modifier = Modifier
+            .size(size + 10.dp)
+            .graphicsLayer {
+                scaleX = sc
+                scaleY = sc
+            }
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .tvAutoScroll(focused, extraPadDp = 16)
+            .tvClickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(size)
+                .tvFocusHalo(
+                    focused = focused,
+                    shape = CircleShape,
+                    accent = accent,
+                    idleBorder = tvP.cardBorder,
+                    borderWidth = 3.5.dp,
+                    idleWidth = 1.5.dp,
+                )
+                .clip(CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Avatar(profile, size, Modifier.fillMaxSize().clip(CircleShape))
+        }
+        Box(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .padding(2.dp)
+                .size(badgeSize)
+                .clip(CircleShape)
+                .background(if (focused) accent else tvP.panel)
+                .border(2.dp, if (focused) Color.White else accent, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon("photo_camera", t("Change photo"), Modifier.size(badgeSize * 0.54f), tint = if (focused) Color.White else accent)
+        }
+    }
+}
+

@@ -32,8 +32,10 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -147,14 +149,17 @@ private fun TvChip(
         Modifier
             .height(42.dp)
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .tvAutoScroll(focused, extraPadDp = 16)
             .clip(RoundedCornerShape(21.dp))
             .background(bg)
-            .border(
-                width = if (focused) 2.dp else 1.dp,
-                color = if (focused) tvP.focusBorder else if (selected) accent.copy(alpha = 0.6f) else tvP.cardBorder,
+            .tvFocusHalo(
+                focused = focused,
                 shape = RoundedCornerShape(21.dp),
+                accent = accent,
+                idleBorder = if (selected) accent.copy(alpha = 0.62f) else tvP.cardBorder,
+                borderWidth = 2.dp,
             )
-            .clickable(onClick = onClick)
+            .tvClickable(onClick = onClick)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -225,7 +230,7 @@ fun TvSearchScreen(
         }
         Spacer(Modifier.height(14.dp))
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 36.dp),
+            contentPadding = PaddingValues(horizontal = 36.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
@@ -311,7 +316,7 @@ fun TvLibraryScreen(
             }
         }
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 36.dp),
+            contentPadding = PaddingValues(horizontal = 36.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
@@ -323,7 +328,7 @@ fun TvLibraryScreen(
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(6.dp))
         if (kids.isEmpty() && direct.isEmpty()) {
             TvEmptyState("video_library", t("No videos here"), t("Check Settings → Library for hidden folders."))
         } else {
@@ -337,7 +342,10 @@ fun TvLibraryScreen(
             ) {
                 if (kids.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
                             items(kids, key = { it.first }) { (path, count) ->
                                 TvFolderTile(path.trimEnd('/').substringAfterLast('/'), count) { onFolder(path) }
                             }
@@ -391,7 +399,7 @@ fun TvFavoritesScreen(
                         .tvFocusRing(CircleShape, focusedColor = tvP.focusBorder, focusedWidth = 2.dp)
                         .clip(CircleShape)
                         .background(tvP.chipBg)
-                        .clickable { confirm = true },
+                        .tvClickable { confirm = true },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon("delete_sweep", t("Clear all"), Modifier.size(20.dp), tint = tvP.text)
@@ -526,7 +534,8 @@ fun TvSettingsScreen(
             .padding(horizontal = 32.dp, vertical = 26.dp),
         horizontalArrangement = Arrangement.spacedBy(26.dp),
     ) {
-        // Left category pane.
+        // Left category pane — scrollable so About and bottom categories NEVER get cramped or clipped on 720p/540dp TVs.
+        val catScroll = rememberScrollState()
         Column(
             Modifier
                 .width(292.dp)
@@ -573,33 +582,34 @@ fun TvSettingsScreen(
                 .clip(RoundedCornerShape(28.dp))
                 .background(tvP.panel)
                 .border(1.dp, tvP.cardBorder, RoundedCornerShape(28.dp))
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .verticalScroll(catScroll)
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
-                Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Box(
                     Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(13.dp))
                         .background(accent.copy(alpha = if (tvP.isLight) 0.16f else 0.24f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon("settings", null, Modifier.size(22.dp), tint = accent)
+                    Icon("settings", null, Modifier.size(21.dp), tint = accent)
                 }
                 Text(t("Settings"), color = tvP.text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
             cats.forEachIndexed { idx, cat ->
                 val sel = cat.id == selectedId
                 var focused by remember { mutableStateOf(false) }
                 val bg by animateColorAsState(
                     targetValue = when {
                         focused -> tvP.focusBg
-                        sel -> accent.copy(alpha = if (tvP.isLight) 0.14f else 0.24f)
+                        sel -> accent.copy(alpha = if (tvP.isLight) 0.14f else 0.22f)
                         else -> Color.Transparent
                     },
                     animationSpec = tween(if (lowRam) 0 else 130),
@@ -623,21 +633,30 @@ fun TvSettingsScreen(
                             focused = now
                             if (now) focusedCatIdx = idx
                         }
-                        .clip(RoundedCornerShape(20.dp))
+                        .tvAutoScroll(focused, extraPadDp = 24)
+                        .clip(RoundedCornerShape(18.dp))
                         .background(bg)
-                        .clickable { selectedId = cat.id }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .tvFocusHalo(
+                            focused = focused,
+                            shape = RoundedCornerShape(18.dp),
+                            accent = accent,
+                            idleBorder = if (sel) accent.copy(alpha = 0.4f) else Color.Transparent,
+                            borderWidth = 2.dp,
+                        )
+                        .tvClickable { selectedId = cat.id }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Icon(cat.icon, null, Modifier.size(22.dp), tint = fg)
+                    Icon(cat.icon, null, Modifier.size(21.dp), tint = fg)
                     Column(Modifier.weight(1f)) {
-                        Text(cat.title, color = fg, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2)
+                        Text(cat.title, color = fg, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             cat.sub,
-                            color = fg.copy(alpha = if (focused) 0.78f else 0.62f),
+                            color = fg.copy(alpha = if (focused) 0.84f else 0.62f),
                             style = MaterialTheme.typography.bodySmall,
-                            maxLines = 2,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

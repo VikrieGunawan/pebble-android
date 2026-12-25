@@ -8,11 +8,18 @@ import android.content.res.Configuration
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,11 +27,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.pebble.player.data.Prefs
 
@@ -89,26 +103,116 @@ fun tvCardMinWidth(prefs: Prefs): Dp = when (prefs.gridSize.coerceIn(0, 2)) {
 fun Modifier.tvOverscanSafe(horizontal: Dp = 20.dp, vertical: Dp = 10.dp): Modifier =
     if (LocalTvMode.current) this.padding(horizontal = horizontal, vertical = vertical) else this
 
+/** Clickable modifier with NO default greyish Material focus/ripple overlay — ideal for custom TV focus styles. */
+fun Modifier.tvClickable(
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+): Modifier = composed {
+    val src = remember { MutableInteractionSource() }
+    this.clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick)
+}
+
+/** Combined clickable (OK + long-press menu) with NO default greyish Material focus/ripple overlay. */
+@OptIn(ExperimentalFoundationApi::class)
+fun Modifier.tvCombinedClickable(
+    enabled: Boolean = true,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+): Modifier = composed {
+    val src = remember { MutableInteractionSource() }
+    this.combinedClickable(
+        interactionSource = src,
+        indication = null,
+        enabled = enabled,
+        onLongClick = onLongClick,
+        onClick = onClick,
+    )
+}
+
 /**
- * Draws a crisp D-pad / remote focus ring when focused.
+ * Draws a modern, vivid double-layered TV focus halo (crisp accent border + soft outer glow)
+ * without muddy grey default overlays. Works identically on Light, Dark, AMOLED, and video frames.
+ */
+fun Modifier.tvFocusHalo(
+    focused: Boolean,
+    shape: Shape = RoundedCornerShape(20.dp),
+    accent: Color = Color.Unspecified,
+    idleBorder: Color = Color.Transparent,
+    borderWidth: Dp = 2.5.dp,
+    idleWidth: Dp = 1.dp,
+): Modifier = composed {
+    val lowRam = LocalLowRam.current
+    val resolvedAccent = if (accent == Color.Unspecified) MaterialTheme.colorScheme.primary else accent
+    val strokeColor by animateColorAsState(
+        targetValue = if (focused) resolvedAccent else idleBorder,
+        animationSpec = tween(if (lowRam) 0 else 140),
+        label = "tvHaloStroke",
+    )
+    val glowAlpha by animateFloatAsState(
+        targetValue = if (focused) 0.42f else 0f,
+        animationSpec = tween(if (lowRam) 0 else 140),
+        label = "tvHaloGlow",
+    )
+    this
+        .drawWithContent {
+            drawContent()
+            if (glowAlpha > 0.01f) {
+                val outline = shape.createOutline(size, layoutDirection, this)
+                drawOutline(
+                    outline = outline,
+                    color = resolvedAccent.copy(alpha = glowAlpha),
+                    style = Stroke(width = (borderWidth.toPx() + 4.dp.toPx())),
+                )
+            }
+        }
+        .then(
+            if (strokeColor.alpha > 0.005f) {
+                Modifier.border(if (focused) borderWidth else idleWidth, strokeColor, shape)
+            } else Modifier,
+        )
+}
+
+/**
+ * Ensures any focused TV item scrolls smoothly into view with generous vertical & horizontal margin
+ * so rows, folders, and About buttons never get clipped or squeezed against viewport edges.
+ */
+@Composable
+internal fun Modifier.tvAutoScroll(focused: Boolean, extraPadDp: Int = 28): Modifier {
+    val br = remember { BringIntoViewRequester() }
+    val density = LocalDensity.current
+    var itemSize by remember { mutableStateOf(IntSize.Zero) }
+    val padPx = with(density) { extraPadDp.dp.toPx() }
+    LaunchedEffect(focused) {
+        if (focused) {
+            val rect = Rect(
+                left = -padPx * 0.4f,
+                top = -padPx,
+                right = itemSize.width.toFloat().coerceAtLeast(1f) + padPx * 0.4f,
+                bottom = itemSize.height.toFloat().coerceAtLeast(1f) + padPx,
+            )
+            runCatching { br.bringIntoView(rect) }
+        }
+    }
+    return this
+        .onSizeChanged { itemSize = it }
+        .bringIntoViewRequester(br)
+}
+
+/**
+ * Draws a crisp D-pad / remote accent focus ring + glow when focused.
  * On low-RAM devices, scaling animation is disabled to avoid extra GPU layer allocations.
  * On touch phones with no focus, this draws nothing.
  */
 fun Modifier.tvFocusRing(
     shape: Shape = RoundedCornerShape(24.dp),
     focusedColor: Color = Color.Unspecified,
-    focusedWidth: Dp = 3.dp,
+    focusedWidth: Dp = 2.5.dp,
     scaleOnFocus: Float = 1.03f,
 ): Modifier = composed {
     val tv = LocalTvMode.current
     val lowRam = LocalLowRam.current
     val primary = if (focusedColor == Color.Unspecified) MaterialTheme.colorScheme.primary else focusedColor
     var focused by remember { mutableStateOf(false) }
-    val ringColor by animateColorAsState(
-        targetValue = if (focused) primary else Color.Transparent,
-        animationSpec = tween(if (lowRam) 0 else 150),
-        label = "tvRingColor",
-    )
     val sc by animateFloatAsState(
         targetValue = if (focused && tv && !lowRam) scaleOnFocus else 1f,
         animationSpec = if (lowRam) tween(0) else androidx.compose.animation.core.spring(dampingRatio = 0.74f, stiffness = 420f),
@@ -122,7 +226,7 @@ fun Modifier.tvFocusRing(
                 scaleY = sc
             }
         }
-        .then(if (ringColor.alpha > 0f) Modifier.border(focusedWidth, ringColor, shape) else Modifier)
+        .tvFocusHalo(focused = focused, shape = shape, accent = primary, borderWidth = focusedWidth)
 }
 
 /** Reactive TV color palette that follows Light mode, Dark mode, and Pure Black AMOLED mode. */
@@ -165,30 +269,31 @@ fun rememberTvPalette(): TvPalette {
             isLight = false,
             isAmoled = true,
             bg = Color.Black,
-            panel = Color(0xFF060606),
-            card = Color(0xFF101010),
+            panel = Color(0xFF070709),
+            card = Color(0xFF121216),
             cardBorder = Color.White.copy(alpha = 0.12f),
             text = Color.White,
-            textMuted = Color.White.copy(alpha = 0.66f),
-            chipBg = Color.White.copy(alpha = 0.10f),
-            focusBg = Color.White,
-            focusFg = Color(0xFF0E0B18),
-            focusBorder = Color.White,
+            textMuted = Color.White.copy(alpha = 0.68f),
+            chipBg = Color.White.copy(alpha = 0.11f),
+            focusBg = cs.primary,
+            focusFg = Color.White,
+            focusBorder = cs.primary,
         )
         else -> TvPalette(
             isLight = false,
             isAmoled = false,
             bg = Color(0xFF0A0812),
             panel = Color(0xFF13101F),
-            card = Color.White.copy(alpha = 0.06f),
-            cardBorder = Color.White.copy(alpha = 0.09f),
+            card = Color.White.copy(alpha = 0.065f),
+            cardBorder = Color.White.copy(alpha = 0.10f),
             text = Color.White,
-            textMuted = Color.White.copy(alpha = 0.65f),
-            chipBg = Color.White.copy(alpha = 0.10f),
-            focusBg = Color.White,
-            focusFg = Color(0xFF0E0B18),
-            focusBorder = Color.White,
+            textMuted = Color.White.copy(alpha = 0.66f),
+            chipBg = Color.White.copy(alpha = 0.11f),
+            focusBg = cs.primary,
+            focusFg = Color.White,
+            focusBorder = cs.primary,
         )
     }
 }
+
 

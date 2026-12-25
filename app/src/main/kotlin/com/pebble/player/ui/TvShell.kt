@@ -375,7 +375,14 @@ private fun TvSidebar(
                         }
                         .clip(RoundedCornerShape(24.dp))
                         .background(bg)
-                        .clickable { onSelectTab(item.id) },
+                        .tvFocusHalo(
+                            focused = focused,
+                            shape = RoundedCornerShape(24.dp),
+                            accent = accent,
+                            idleBorder = Color.Transparent,
+                            borderWidth = 2.dp,
+                        )
+                        .tvClickable { onSelectTab(item.id) },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -411,12 +418,14 @@ private fun TvSidebar(
                 }
                 .clip(RoundedCornerShape(24.dp))
                 .background(if (profFocused) tvP.focusBg else Color.Transparent)
-                .border(
-                    width = if (profFocused) 2.dp else 0.dp,
-                    color = if (profFocused) tvP.focusBorder else Color.Transparent,
+                .tvFocusHalo(
+                    focused = profFocused,
                     shape = RoundedCornerShape(24.dp),
+                    accent = accent,
+                    idleBorder = Color.Transparent,
+                    borderWidth = 2.dp,
                 )
-                .clickable(onClick = onProfile),
+                .tvClickable(onClick = onProfile),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -639,7 +648,7 @@ private fun TvHomeScreen(
                                 .tvFocusRing(CircleShape, focusedColor = tvP.focusBorder, focusedWidth = 2.5.dp)
                                 .clip(CircleShape)
                                 .background(tvP.chipBg)
-                                .clickable { openMenu(hero) },
+                                .tvClickable { openMenu(hero) },
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon("more_vert", t("More"), Modifier.size(22.dp), tint = tvP.text)
@@ -752,7 +761,7 @@ private fun TvSwimlane(
             )
         }
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 36.dp, vertical = 6.dp),
+            contentPadding = PaddingValues(horizontal = 36.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
             content = content,
         )
@@ -773,16 +782,12 @@ internal fun TvVideoCard(
     val bmp = rememberThumb(v)
     val lowRam = LocalLowRam.current
     val tvP = rememberTvPalette()
+    val accent = MaterialTheme.colorScheme.primary
     var focused by remember { mutableStateOf(false) }
     val sc by animateFloatAsState(
-        targetValue = if (focused && !lowRam) 1.07f else 1f,
-        animationSpec = if (lowRam) tween(0) else spring(dampingRatio = 0.72f, stiffness = 400f),
+        targetValue = if (focused && !lowRam) 1.045f else 1f,
+        animationSpec = if (lowRam) tween(0) else spring(dampingRatio = 0.74f, stiffness = 400f),
         label = "tvCardScale",
-    )
-    val borderCol by animateColorAsState(
-        targetValue = if (focused) tvP.focusBorder else tvP.cardBorder,
-        animationSpec = tween(if (lowRam) 0 else 150),
-        label = "tvCardBorder",
     )
     val progressFrac = if (prog != null && prog.dur > 0) (prog.pos.toFloat() / prog.dur).coerceIn(0f, 1f) else 0f
 
@@ -797,13 +802,14 @@ internal fun TvVideoCard(
                 if (now && !focused) onFocus()
                 focused = now
             }
+            .tvAutoScroll(focused, extraPadDp = 18)
             .onPreviewKeyEvent { ev ->
                 if (ev.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU) {
                     onMenu()
                     true
                 } else false
             }
-            .combinedClickable(onClick = onClick, onLongClick = onMenu),
+            .tvCombinedClickable(onClick = onClick, onLongClick = onMenu),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
@@ -812,7 +818,13 @@ internal fun TvVideoCard(
                 .aspectRatio(16f / 9f)
                 .clip(RoundedCornerShape(18.dp))
                 .background(Color(0xFF1A1628))
-                .border(if (focused) 3.dp else 1.dp, borderCol, RoundedCornerShape(18.dp)),
+                .tvFocusHalo(
+                    focused = focused,
+                    shape = RoundedCornerShape(18.dp),
+                    accent = accent,
+                    idleBorder = tvP.cardBorder,
+                    borderWidth = 3.dp,
+                ),
         ) {
             if (bmp != null) {
                 Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -888,7 +900,7 @@ internal fun TvFolderTile(name: String, count: Int, onClick: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     var focused by remember { mutableStateOf(false) }
     val sc by animateFloatAsState(
-        targetValue = if (focused && !lowRam) 1.06f else 1f,
+        targetValue = if (focused && !lowRam) 1.045f else 1f,
         animationSpec = if (lowRam) tween(0) else spring(dampingRatio = 0.74f, stiffness = 400f),
         label = "tvFoldScale",
     )
@@ -900,10 +912,17 @@ internal fun TvFolderTile(name: String, count: Int, onClick: () -> Unit) {
                 scaleY = sc
             }
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .tvAutoScroll(focused, extraPadDp = 18)
             .clip(RoundedCornerShape(20.dp))
             .background(if (focused) tvP.focusBg else tvP.card)
-            .border(if (focused) 2.5.dp else 1.dp, if (focused) tvP.focusBorder else tvP.cardBorder, RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
+            .tvFocusHalo(
+                focused = focused,
+                shape = RoundedCornerShape(20.dp),
+                accent = accent,
+                idleBorder = tvP.cardBorder,
+                borderWidth = 2.5.dp,
+            )
+            .tvClickable(onClick = onClick)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -912,10 +931,10 @@ internal fun TvFolderTile(name: String, count: Int, onClick: () -> Unit) {
             Modifier
                 .size(46.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(if (focused) accent.copy(alpha = 0.22f) else accent.copy(alpha = 0.18f)),
+                .background(if (focused) Color.White.copy(alpha = 0.22f) else accent.copy(alpha = 0.18f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon("folder", null, Modifier.size(24.dp), tint = if (focused && tvP.isLight) tvP.focusFg else accent)
+            Icon("folder", null, Modifier.size(24.dp), tint = if (focused) Color.White else accent)
         }
         Column(Modifier.weight(1f)) {
             Text(
