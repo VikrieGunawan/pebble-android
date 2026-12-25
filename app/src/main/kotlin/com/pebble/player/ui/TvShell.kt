@@ -246,8 +246,13 @@ private fun TvSidebar(
     val lowRam = LocalLowRam.current
     val tvP = rememberTvPalette()
     val accent = MaterialTheme.colorScheme.primary
-    val navRequesters = remember { TV_NAV_ITEMS.associate { it.id to FocusRequester() } }
+    val navItems = TV_NAV_ITEMS
+    val allReqs = remember(navItems.size) { List(navItems.size + 1) { FocusRequester() } }
+    val profileIdx = navItems.size
     val currentActiveTab by rememberUpdatedState(activeTab)
+    var focusedIdx by remember { mutableIntStateOf(-1) }
+    var isInside by remember { mutableStateOf(false) }
+    var redirecting by remember { mutableStateOf(false) }
     val width by animateDpAsState(
         targetValue = if (expanded) 268.dp else 76.dp,
         animationSpec = if (lowRam) tween(0) else spring(dampingRatio = 0.82f, stiffness = 360f),
@@ -263,14 +268,42 @@ private fun TvSidebar(
         Modifier
             .width(width)
             .fillMaxHeight()
+            .onPreviewKeyEvent { ev ->
+                if (!isInside || ev.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+                when (ev.nativeKeyEvent.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        val cur = if (focusedIdx in allReqs.indices) focusedIdx
+                        else navItems.indexOfFirst { it.id == currentActiveTab }.coerceAtLeast(0)
+                        val next = (cur + 1).coerceAtMost(profileIdx)
+                        focusedIdx = next
+                        runCatching { allReqs[next].requestFocus() }
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        val cur = if (focusedIdx in allReqs.indices) focusedIdx
+                        else navItems.indexOfFirst { it.id == currentActiveTab }.coerceAtLeast(0)
+                        val prev = (cur - 1).coerceAtLeast(0)
+                        focusedIdx = prev
+                        runCatching { allReqs[prev].requestFocus() }
+                        true
+                    }
+                    else -> false
+                }
+            }
             .onFocusChanged { st ->
-                onExpandedChange(st.hasFocus || st.isFocused)
+                val now = st.hasFocus || st.isFocused
+                isInside = now
+                if (!now) focusedIdx = -1
+                onExpandedChange(now)
             }
             .focusProperties {
                 onEnter = {
-                    val target = navRequesters[currentActiveTab]
-                    if (target != null) {
-                        runCatching { target.requestFocus() }
+                    if (!isInside && !redirecting) {
+                        redirecting = true
+                        val idx = navItems.indexOfFirst { it.id == currentActiveTab }.coerceAtLeast(0)
+                        focusedIdx = idx
+                        runCatching { allReqs[idx].requestFocus() }
+                        redirecting = false
                     }
                 }
             }
@@ -309,7 +342,7 @@ private fun TvSidebar(
 
         // Primary vertical TV navigation list.
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            TV_NAV_ITEMS.forEach { item ->
+            navItems.forEachIndexed { idx, item ->
                 val selected = activeTab == item.id
                 var focused by remember { mutableStateOf(false) }
                 val bg by animateColorAsState(
@@ -334,8 +367,12 @@ private fun TvSidebar(
                     Modifier
                         .fillMaxWidth()
                         .height(48.dp)
-                        .focusRequester(navRequesters[item.id] ?: FocusRequester.Default)
-                        .onFocusChanged { focused = it.isFocused || it.hasFocus }
+                        .focusRequester(allReqs[idx])
+                        .onFocusChanged {
+                            val now = it.isFocused || it.hasFocus
+                            focused = now
+                            if (now) focusedIdx = idx
+                        }
                         .clip(RoundedCornerShape(24.dp))
                         .background(bg)
                         .clickable { onSelectTab(item.id) },
@@ -366,7 +403,12 @@ private fun TvSidebar(
             Modifier
                 .fillMaxWidth()
                 .height(48.dp)
-                .onFocusChanged { profFocused = it.isFocused || it.hasFocus }
+                .focusRequester(allReqs[profileIdx])
+                .onFocusChanged {
+                    val now = it.isFocused || it.hasFocus
+                    profFocused = now
+                    if (now) focusedIdx = profileIdx
+                }
                 .clip(RoundedCornerShape(24.dp))
                 .background(if (profFocused) tvP.focusBg else Color.Transparent)
                 .border(
@@ -882,12 +924,16 @@ internal fun TvFolderTile(name: String, count: Int, onClick: () -> Unit) {
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 videoCount(count),
                 color = if (focused) tvP.focusFg.copy(alpha = 0.75f) else tvP.textMuted,
                 style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

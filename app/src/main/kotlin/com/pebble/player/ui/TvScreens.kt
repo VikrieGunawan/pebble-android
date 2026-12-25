@@ -53,6 +53,9 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import android.view.KeyEvent
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -511,8 +514,11 @@ fun TvSettingsScreen(
     }
     var selectedId by remember { mutableStateOf("appearance") }
     val activeCat = cats.firstOrNull { it.id == selectedId } ?: cats.first()
-    val catRequesters = remember(cats) { cats.associate { it.id to FocusRequester() } }
+    val catReqs = remember(cats.size) { List(cats.size) { FocusRequester() } }
     val currentSelectedId by rememberUpdatedState(selectedId)
+    var focusedCatIdx by remember { mutableIntStateOf(-1) }
+    var isCatInside by remember { mutableStateOf(false) }
+    var redirectingCat by remember { mutableStateOf(false) }
 
     Row(
         Modifier
@@ -525,11 +531,41 @@ fun TvSettingsScreen(
             Modifier
                 .width(292.dp)
                 .fillMaxHeight()
+                .onPreviewKeyEvent { ev ->
+                    if (!isCatInside || ev.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+                    when (ev.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            val cur = if (focusedCatIdx in catReqs.indices) focusedCatIdx
+                            else cats.indexOfFirst { it.id == currentSelectedId }.coerceAtLeast(0)
+                            val next = (cur + 1).coerceAtMost(catReqs.lastIndex)
+                            focusedCatIdx = next
+                            runCatching { catReqs[next].requestFocus() }
+                            true
+                        }
+                        KeyEvent.KEYCODE_DPAD_UP -> {
+                            val cur = if (focusedCatIdx in catReqs.indices) focusedCatIdx
+                            else cats.indexOfFirst { it.id == currentSelectedId }.coerceAtLeast(0)
+                            val prev = (cur - 1).coerceAtLeast(0)
+                            focusedCatIdx = prev
+                            runCatching { catReqs[prev].requestFocus() }
+                            true
+                        }
+                        else -> false
+                    }
+                }
+                .onFocusChanged { st ->
+                    val now = st.hasFocus || st.isFocused
+                    isCatInside = now
+                    if (!now) focusedCatIdx = -1
+                }
                 .focusProperties {
                     onEnter = {
-                        val target = catRequesters[currentSelectedId]
-                        if (target != null) {
-                            runCatching { target.requestFocus() }
+                        if (!isCatInside && !redirectingCat) {
+                            redirectingCat = true
+                            val idx = cats.indexOfFirst { it.id == currentSelectedId }.coerceAtLeast(0)
+                            focusedCatIdx = idx
+                            runCatching { catReqs[idx].requestFocus() }
+                            redirectingCat = false
                         }
                     }
                 }
@@ -557,7 +593,7 @@ fun TvSettingsScreen(
                 Text(t("Settings"), color = tvP.text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(4.dp))
-            cats.forEach { cat ->
+            cats.forEachIndexed { idx, cat ->
                 val sel = cat.id == selectedId
                 var focused by remember { mutableStateOf(false) }
                 val bg by animateColorAsState(
@@ -578,12 +614,15 @@ fun TvSettingsScreen(
                     animationSpec = tween(if (lowRam) 0 else 130),
                     label = "tvSetCatFg",
                 )
-                val req = catRequesters[cat.id]
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .then(if (req != null) Modifier.focusRequester(req) else Modifier)
-                        .onFocusChanged { focused = it.isFocused || it.hasFocus }
+                        .focusRequester(catReqs[idx])
+                        .onFocusChanged {
+                            val now = it.isFocused || it.hasFocus
+                            focused = now
+                            if (now) focusedCatIdx = idx
+                        }
                         .clip(RoundedCornerShape(20.dp))
                         .background(bg)
                         .clickable { selectedId = cat.id }

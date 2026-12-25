@@ -586,7 +586,7 @@ fun TvOnboarding(prefs: Prefs, store: Store) {
                             when (s) {
                                 0 -> {
                                     Text(
-                                        t("TV Mode"),
+                                        "Android TV",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = accent,
                                         fontWeight = FontWeight.ExtraBold,
@@ -726,7 +726,10 @@ fun TvOnboarding(prefs: Prefs, store: Store) {
                                     TvOnbToggle(
                                         icon = "memory",
                                         title = t("Low-RAM mode"),
-                                        sub = if (ramMb > 0) "Detected $ramMb MB RAM" else "1 GB RAM optimization",
+                                        sub = buildString {
+                                            if (ramMb > 0) append("RAM $ramMb MB · ")
+                                            append(if (resolveLowRam(ctx, prefs.lowRamMode)) t("Low-RAM optimization active") else t("Standard memory profile"))
+                                        },
                                         checked = resolveLowRam(ctx, prefs.lowRamMode),
                                     ) { v -> scope.launch { store.put(K.lowRamMode, if (v) 1 else 2) } }
                                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -805,7 +808,7 @@ private fun TvProcessingPane(prefs: Prefs, profile: Profile, store: Store, onFin
     val labels = listOf(
         t("Saving your profile") to profile.name.ifBlank { t("Guest") },
         t("Applying your theme") to listOf(t("System"), t("Light"), t("Dark"))[prefs.theme.coerceIn(0, 2)],
-        t("Tuning playback") to t("TV Mode"),
+        t("Tuning playback") to "Android TV",
         t("Getting everything ready") to t("Ready to go"),
     )
     var done by remember { mutableIntStateOf(0) }
