@@ -15,6 +15,7 @@ import android.view.Display
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,11 +26,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -54,6 +58,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -63,15 +69,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.datastore.preferences.core.Preferences
 import com.pebble.player.data.K
 import com.pebble.player.data.Prefs
 import com.pebble.player.data.Store
 import com.pebble.player.data.Video
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -100,15 +110,17 @@ fun TvSettingsPane(
     prefs: Prefs,
     store: Store,
     all: List<Video>,
+    scrollState: ScrollState = rememberScrollState(),
+    firstFocusReq: FocusRequester = remember { FocusRequester() },
     onRescan: () -> Unit,
     onClearAll: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val app = LocalApp.current
     val scope = rememberCoroutineScope()
-    val scrollState = rememberScrollState()
 
     var langOpen by remember { mutableStateOf(false) }
+    var colorOpen by remember { mutableStateOf(false) }
     var confirmAction by remember { mutableStateOf<String?>(null) }
     var foundUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
     var checkingUpdate by remember { mutableStateOf(false) }
@@ -149,17 +161,21 @@ fun TvSettingsPane(
                 prefs = prefs,
                 ctx = ctx,
                 store = store,
+                firstFocusReq = firstFocusReq,
                 onOpenLang = { langOpen = true },
+                onOpenColors = { colorOpen = true },
             )
             "playback" -> TvPlaybackSection(
                 prefs = prefs,
                 store = store,
+                firstFocusReq = firstFocusReq,
             )
             "device" -> TvDeviceSection(
                 ctx = ctx,
                 vol = vol,
                 maxVol = maxVol,
                 outs = outs,
+                firstFocusReq = firstFocusReq,
                 onSetVol = { next ->
                     val clamped = next.coerceIn(0, maxVol)
                     vol = clamped
@@ -169,6 +185,7 @@ fun TvSettingsPane(
             "library" -> TvLibrarySection(
                 prefs = prefs,
                 all = all,
+                firstFocusReq = firstFocusReq,
                 onRescan = onRescan,
                 onToggleBlacklist = { path -> scope.launch { store.toggleBlacklist(path) } },
                 onShowAll = { scope.launch { prefs.blacklist.toList().forEach { store.toggleBlacklist(it) } } },
@@ -180,11 +197,13 @@ fun TvSettingsPane(
                 total = total,
                 appBytes = appBytes,
                 covers = covers,
+                firstFocusReq = firstFocusReq,
                 onConfirm = { confirmAction = it },
             )
             else -> TvAboutSection(
                 ctx = ctx,
                 checkingUpdate = checkingUpdate,
+                firstFocusReq = firstFocusReq,
                 onCheckUpdate = {
                     if (!checkingUpdate) {
                         checkingUpdate = true
@@ -205,6 +224,14 @@ fun TvSettingsPane(
             cur = prefs.lang,
             onPick = { lang -> scope.launch { store.put(K.lang, lang) } },
             onDismiss = { langOpen = false },
+        )
+    }
+
+    if (colorOpen) {
+        TvColorPickerDialog(
+            currentAccent = prefs.accent,
+            onPick = { argb -> scope.launch { store.put(K.accent, argb) } },
+            onDismiss = { colorOpen = false },
         )
     }
 
@@ -277,10 +304,12 @@ private fun TvSettingRow(
     title: String,
     subtitle: String? = null,
     valueText: String? = null,
+    swatchColor: Color? = null,
     accentIcon: Boolean = false,
     danger: Boolean = false,
     enabled: Boolean = true,
     trailingIcon: String? = null,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val tvP = rememberTvPalette()
@@ -329,7 +358,7 @@ private fun TvSettingRow(
     }
 
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .tvAutoScrollOnFocus(focused)
             .alpha(if (enabled) 1f else if (focused) 0.78f else 0.48f)
@@ -358,7 +387,7 @@ private fun TvSettingRow(
                 .clip(RoundedCornerShape(14.dp))
                 .background(
                     when {
-                        focused && enabled -> if (tvP.isLight) tvP.focusFg.copy(alpha = 0.18f) else accent
+                        focused && enabled -> tvP.focusFg.copy(alpha = 0.22f)
                         accentIcon || danger -> accent.copy(alpha = if (tvP.isLight) 0.16f else 0.24f)
                         else -> tvP.chipBg
                     },
@@ -370,7 +399,7 @@ private fun TvSettingRow(
                 null,
                 Modifier.size(22.dp),
                 tint = when {
-                    focused && enabled -> if (tvP.isLight) tvP.focusFg else Color.White
+                    focused && enabled -> tvP.focusFg
                     accentIcon || danger -> accent
                     else -> tvP.text.copy(alpha = 0.88f)
                 },
@@ -392,31 +421,34 @@ private fun TvSettingRow(
                 )
             }
         }
-        if (!valueText.isNullOrBlank()) {
-            Box(
+        if (!valueText.isNullOrBlank() || swatchColor != null) {
+            Row(
                 Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(
-                        if (focused && enabled) {
-                            if (tvP.isLight) tvP.focusFg.copy(alpha = 0.2f) else accent.copy(alpha = 0.16f)
-                        } else {
-                            tvP.chipBg
-                        },
-                    )
+                    .background(if (focused && enabled) tvP.focusFg else tvP.chipBg)
                     .padding(horizontal = 14.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    valueText,
-                    color = if (focused && enabled) {
-                        if (tvP.isLight) tvP.focusFg else accent
-                    } else {
-                        tvP.text
-                    },
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    softWrap = false,
-                )
+                if (swatchColor != null) {
+                    Box(
+                        Modifier
+                            .size(14.dp)
+                            .clip(CircleShape)
+                            .background(swatchColor)
+                            .border(1.5.dp, if (focused && enabled) tvP.focusBg.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.65f), CircleShape),
+                    )
+                }
+                if (!valueText.isNullOrBlank()) {
+                    Text(
+                        valueText,
+                        color = if (focused && enabled) tvP.focusBg else tvP.text,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
         if (trailingIcon != null) {
@@ -437,6 +469,7 @@ private fun TvSettingToggle(
     subtitle: String,
     checked: Boolean,
     enabled: Boolean = true,
+    modifier: Modifier = Modifier,
     onChange: (Boolean) -> Unit,
 ) {
     val tvP = rememberTvPalette()
@@ -459,7 +492,7 @@ private fun TvSettingToggle(
         label = "tvSetTogBg",
     )
     val titleColor = if (focused && enabled) tvP.focusFg else tvP.text
-    val subColor = if (focused && enabled) tvP.focusFg.copy(alpha = 0.78f) else tvP.textMuted
+    val subColor = if (focused && enabled) tvP.focusFg.copy(alpha = 0.80f) else tvP.textMuted
     val interactionMod = if (enabled) {
         Modifier.tvClickable { onChange(!checked) }
     } else {
@@ -467,7 +500,7 @@ private fun TvSettingToggle(
     }
 
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .tvAutoScrollOnFocus(focused)
             .alpha(if (enabled) 1f else if (focused) 0.78f else 0.48f)
@@ -496,9 +529,7 @@ private fun TvSettingToggle(
                 .clip(RoundedCornerShape(14.dp))
                 .background(
                     when {
-                        focused && enabled && tvP.isLight -> tvP.focusFg.copy(alpha = 0.18f)
-                        focused && enabled && checked -> accent
-                        focused && enabled -> Color(0xFFE6E2F0)
+                        focused && enabled -> tvP.focusFg.copy(alpha = 0.22f)
                         checked && enabled -> accent.copy(alpha = if (tvP.isLight) 0.16f else 0.25f)
                         else -> tvP.chipBg
                     },
@@ -510,9 +541,7 @@ private fun TvSettingToggle(
                 null,
                 Modifier.size(22.dp),
                 tint = when {
-                    focused && enabled && tvP.isLight -> tvP.focusFg
-                    focused && enabled && checked -> Color.White
-                    focused && enabled -> Color(0xFF2B253A)
+                    focused && enabled -> tvP.focusFg
                     checked && enabled -> accent
                     else -> tvP.text.copy(alpha = 0.72f)
                 },
@@ -527,10 +556,9 @@ private fun TvSettingToggle(
                 .clip(RoundedCornerShape(50))
                 .background(
                     when {
-                        focused && enabled && tvP.isLight -> tvP.focusFg.copy(alpha = if (checked) 0.24f else 0.12f)
-                        checked && focused && enabled -> accent
+                        focused && enabled && checked -> tvP.focusFg
+                        focused && enabled -> tvP.focusFg.copy(alpha = 0.22f)
                         checked && enabled -> accent.copy(alpha = if (tvP.isLight) 0.16f else 0.26f)
-                        focused && enabled -> Color(0xFFE6E2F0)
                         else -> tvP.chipBg
                     },
                 )
@@ -539,10 +567,9 @@ private fun TvSettingToggle(
             Text(
                 if (checked) t("On") else t("Off"),
                 color = when {
-                    focused && enabled && tvP.isLight -> tvP.focusFg
-                    checked && focused && enabled -> Color.White
+                    focused && enabled && checked -> tvP.focusBg
+                    focused && enabled -> tvP.focusFg
                     checked && enabled -> accent
-                    focused && enabled -> Color(0xFF2B253A)
                     else -> tvP.textMuted
                 },
                 style = MaterialTheme.typography.labelLarge,
@@ -640,7 +667,9 @@ private fun TvAppearanceSection(
     prefs: Prefs,
     ctx: Context,
     store: Store,
+    firstFocusReq: FocusRequester,
     onOpenLang: () -> Unit,
+    onOpenColors: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     fun <T> onPut(k: Preferences.Key<T>, v: T) { scope.launch { store.put(k, v) } }
@@ -655,6 +684,7 @@ private fun TvAppearanceSection(
     val langIdx = Lang.order.indexOf(prefs.lang)
     val langName = if (langIdx >= 0) Lang.names[langIdx] else t("System default")
     val isDarkMode = !tvP.isLight
+    val colorName = ACCENTS.firstOrNull { it.second == prefs.accent }?.first ?: t("Custom")
 
     TvGroupLabel("memory", t("Low-RAM mode"))
     TvSettingRow(
@@ -666,6 +696,7 @@ private fun TvAppearanceSection(
         },
         valueText = tvModes[prefs.lowRamMode.coerceIn(0, 2)],
         accentIcon = lowRamActive,
+        modifier = Modifier.focusRequester(firstFocusReq),
     ) { onPut(K.lowRamMode, (prefs.lowRamMode + 1) % 3) }
 
     TvGroupLabel("contrast", t("Theme"))
@@ -697,60 +728,16 @@ private fun TvAppearanceSection(
     )
 
     TvGroupLabel("palette", t("Colors"))
-    run {
-        val accent = MaterialTheme.colorScheme.primary
-        var cardFocused by remember { mutableStateOf(false) }
-        val colorName = ACCENTS.firstOrNull { it.second == prefs.accent }?.first ?: t("Custom")
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .tvAutoScrollOnFocus(cardFocused)
-                .onFocusChanged { cardFocused = it.hasFocus }
-                .clip(RoundedCornerShape(22.dp))
-                .background(tvP.card)
-                .border(
-                    width = if (cardFocused) 2.dp else 1.dp,
-                    color = if (cardFocused) accent else tvP.cardBorder,
-                    shape = RoundedCornerShape(22.dp),
-                )
-                .padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon("palette", null, Modifier.size(20.dp), tint = accent)
-                Text(t("Colors"), color = tvP.text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Text(colorName, color = accent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold)
-            }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                ACCENTS.forEach { (name, argb) ->
-                    val sel = prefs.accent == argb
-                    var focused by remember { mutableStateOf(false) }
-                    Box(
-                        Modifier
-                            .size(46.dp)
-                            .onFocusChanged { focused = it.isFocused || it.hasFocus }
-                            .clip(CircleShape)
-                            .background(Color(argb))
-                            .tvFocusHalo(
-                                focused = focused,
-                                shape = CircleShape,
-                                accent = Color.White,
-                                idleBorder = if (sel) tvP.text.copy(alpha = 0.9f) else tvP.cardBorder,
-                                borderWidth = 3.dp,
-                                idleWidth = if (sel) 2.5.dp else 1.dp,
-                            )
-                            .tvClickable { onPut(K.accent, argb) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (sel) Icon("check", name, Modifier.size(22.dp), tint = Color.White)
-                    }
-                }
-            }
-        }
-    }
+    TvSettingRow(
+        icon = "palette",
+        title = t("Colors"),
+        subtitle = t("Choose the accent color for Pebble Player."),
+        valueText = colorName,
+        swatchColor = Color(prefs.accent),
+        accentIcon = true,
+        trailingIcon = "chevron_right",
+        onClick = onOpenColors,
+    )
 
     TvGroupLabel("grid_view", t("Library look"))
     TvSettingRow(
@@ -788,6 +775,7 @@ private fun TvAppearanceSection(
 private fun TvPlaybackSection(
     prefs: Prefs,
     store: Store,
+    firstFocusReq: FocusRequester,
 ) {
     val scope = rememberCoroutineScope()
     fun <T> onPut(k: Preferences.Key<T>, v: T) { scope.launch { store.put(k, v) } }
@@ -799,7 +787,13 @@ private fun TvPlaybackSection(
     val fits = listOf(t("Fit"), t("Zoom"), t("Stretch"))
 
     TvGroupLabel("play_arrow", t("Starting a video"))
-    TvSettingToggle("play_circle", t("Autoplay"), t("Start as soon as a video opens."), prefs.autoplay) { onPut(K.autoplay, it) }
+    TvSettingToggle(
+        icon = "play_circle",
+        title = t("Autoplay"),
+        subtitle = t("Start as soon as a video opens."),
+        checked = prefs.autoplay,
+        modifier = Modifier.focusRequester(firstFocusReq),
+    ) { onPut(K.autoplay, it) }
     TvSettingToggle("skip_next", t("Auto next"), t("Play the next video when one ends. Off: an \"Up next\" countdown appears instead."), prefs.autoNext) { onPut(K.autoNext, it) }
     TvSettingRow(
         icon = "timer",
@@ -857,6 +851,7 @@ private fun TvDeviceSection(
     vol: Int,
     maxVol: Int,
     outs: List<AudioDeviceInfo>,
+    firstFocusReq: FocusRequester,
     onSetVol: (Int) -> Unit,
 ) {
     val tvP = rememberTvPalette()
@@ -900,8 +895,8 @@ private fun TvDeviceSection(
                     drawStopIndicator = {},
                 )
             }
-            TvActionPill("−", height = 42.dp) { onSetVol(vol - 1) }
-            TvActionPill("+", height = 42.dp) { onSetVol(vol + 1) }
+            TvActionPill("−", modifier = Modifier.focusRequester(firstFocusReq), height = 42.dp, autoScroll = false) { onSetVol(vol - 1) }
+            TvActionPill("+", height = 42.dp, autoScroll = false) { onSetVol(vol + 1) }
         }
     }
     TvSettingRow(
@@ -933,6 +928,7 @@ private fun TvDeviceSection(
 private fun TvLibrarySection(
     prefs: Prefs,
     all: List<Video>,
+    firstFocusReq: FocusRequester,
     onRescan: () -> Unit,
     onToggleBlacklist: (String) -> Unit,
     onShowAll: () -> Unit,
@@ -952,6 +948,7 @@ private fun TvLibrarySection(
         subtitle = t("{0} videos found", all.size) + " · " + t("In {0} folders · {1}", folders.size, fmtSize(all.sumOf { it.size })),
         valueText = t("Scan again"),
         accentIcon = true,
+        modifier = Modifier.focusRequester(firstFocusReq),
         onClick = onRescan,
     )
     if (hidden > 0) {
@@ -988,6 +985,7 @@ private fun TvDataSection(
     total: Long,
     appBytes: Long,
     covers: Int,
+    firstFocusReq: FocusRequester,
     onConfirm: (String) -> Unit,
 ) {
     val tvP = rememberTvPalette()
@@ -1006,6 +1004,7 @@ private fun TvDataSection(
         Column(
             Modifier
                 .fillMaxWidth()
+                .focusRequester(firstFocusReq)
                 .tvAutoScrollOnFocus(focused)
                 .graphicsLayer {
                     scaleX = sc
@@ -1086,6 +1085,7 @@ private fun TvDataSection(
 private fun TvAboutSection(
     ctx: Context,
     checkingUpdate: Boolean,
+    firstFocusReq: FocusRequester,
     onCheckUpdate: () -> Unit,
 ) {
     val tvP = rememberTvPalette()
@@ -1109,6 +1109,7 @@ private fun TvAboutSection(
         Row(
             Modifier
                 .fillMaxWidth()
+                .focusRequester(firstFocusReq)
                 .tvAutoScrollOnFocus(focused, extraPadDp = 32)
                 .graphicsLayer {
                     scaleX = sc
@@ -1203,6 +1204,132 @@ private fun TvAboutSection(
             ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(TV_REPO_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (_: Exception) {
             pebbleToast(ctx, t("No browser found"))
+        }
+    }
+}
+
+/**
+ * Centered solid-background TV accent color picker dialog.
+ * Keeps D-pad focus trapped cleanly inside and closes on a single Back press.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TvColorPickerDialog(
+    currentAccent: Int,
+    onPick: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val tvP = rememberTvPalette()
+    val accent = MaterialTheme.colorScheme.primary
+    val lowRam = LocalLowRam.current
+    val activeIdx = ACCENTS.indexOfFirst { it.second == currentAccent }.coerceAtLeast(0)
+    val reqs = remember { List(ACCENTS.size) { FocusRequester() } }
+    val curName = ACCENTS.firstOrNull { it.second == currentAccent }?.first ?: t("Custom")
+
+    LaunchedEffect(Unit) {
+        delay(60)
+        runCatching { reqs[activeIdx].requestFocus() }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth(0.86f)
+                .widthIn(max = 660.dp)
+                .heightIn(max = 560.dp)
+                .clip(RoundedCornerShape(30.dp))
+                .background(tvP.panel)
+                .border(1.5.dp, accent.copy(alpha = 0.40f), RoundedCornerShape(30.dp))
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Box(
+                    Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(15.dp))
+                        .background(accent),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon("palette", null, Modifier.size(24.dp), tint = tvP.focusFg)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(t("Colors"), color = tvP.text, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(curName, color = accent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                }
+                TvActionPill(t("Close"), "close", height = 42.dp, autoScroll = false, onClick = onDismiss)
+            }
+
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                ACCENTS.forEachIndexed { idx, (name, argb) ->
+                    val sel = currentAccent == argb
+                    var focused by remember { mutableStateOf(false) }
+                    val swatch = Color(argb)
+                    val sc by animateFloatAsState(
+                        targetValue = if (focused && !lowRam) 1.05f else 1f,
+                        animationSpec = tween(if (lowRam) 0 else 120),
+                        label = "tvColScale",
+                    )
+                    Column(
+                        Modifier
+                            .widthIn(min = 104.dp)
+                            .graphicsLayer {
+                                scaleX = sc
+                                scaleY = sc
+                            }
+                            .focusRequester(reqs[idx])
+                            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(if (focused) tvP.focusBg else if (sel) swatch.copy(alpha = if (tvP.isLight) 0.14f else 0.22f) else tvP.card)
+                            .tvFocusHalo(
+                                focused = focused,
+                                shape = RoundedCornerShape(20.dp),
+                                accent = if (focused) Color.White else swatch,
+                                idleBorder = if (sel) swatch.copy(alpha = 0.85f) else tvP.cardBorder,
+                                borderWidth = 2.5.dp,
+                            )
+                            .tvClickable { onPick(argb) }
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(swatch)
+                                .border(
+                                    width = if (focused || sel) 2.5.dp else 1.dp,
+                                    color = if (focused || sel) Color.White else Color.White.copy(alpha = 0.4f),
+                                    shape = CircleShape,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (sel) Icon("check", name, Modifier.size(20.dp), tint = Color.White)
+                        }
+                        Text(
+                            name,
+                            color = if (focused) tvP.focusFg else tvP.text,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (sel || focused) FontWeight.Bold else FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
         }
     }
 }

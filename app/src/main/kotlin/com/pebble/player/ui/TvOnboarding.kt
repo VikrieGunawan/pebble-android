@@ -307,6 +307,8 @@ internal fun TvActionPill(
     primary: Boolean = false,
     modifier: Modifier = Modifier,
     height: Dp = 50.dp,
+    autoScroll: Boolean = true,
+    onFocused: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -343,8 +345,12 @@ internal fun TvActionPill(
                 scaleX = sc
                 scaleY = sc
             }
-            .onFocusChanged { focused = it.isFocused || it.hasFocus }
-            .tvAutoScroll(focused, extraPadDp = 16)
+            .onFocusChanged {
+                val now = it.isFocused || it.hasFocus
+                focused = now
+                if (now) onFocused?.invoke()
+            }
+            .let { m -> if (autoScroll) m.tvAutoScroll(focused, extraPadDp = 16) else m }
             .clip(RoundedCornerShape(height / 2))
             .background(bg)
             .tvFocusHalo(

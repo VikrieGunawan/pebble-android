@@ -511,7 +511,8 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
             show = false
         }
     }
-    BackHandler(panel != null) { panel = null }
+    BackHandler(!isTv && panel != null) { panel = null }
+    BackHandler(isTv && panel == null) { onClose() }
 
     var hud by remember { mutableStateOf<Pair<String, Float>?>(null) }
     var hudTick by remember { mutableIntStateOf(0) }
@@ -611,8 +612,11 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
     val rightInset = cutPad.calculateRightPadding(LocalLayoutDirection.current)
     val sideInset = maxOf(cutPad.calculateLeftPadding(LocalLayoutDirection.current), cutPad.calculateRightPadding(LocalLayoutDirection.current))
     val playerFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-    LaunchedEffect(ready, show, panel) {
-        if (!show && panel == null && ready) runCatching { playerFocus.requestFocus() }
+    LaunchedEffect(ready, show, panel, isTv) {
+        if (!show && panel == null && ready) {
+            if (isTv) delay(40)
+            runCatching { playerFocus.requestFocus() }
+        }
     }
     BoxWithConstraints(
         Modifier.fillMaxSize()
@@ -624,7 +628,19 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
                 val code = ev.nativeKeyEvent.keyCode
                 val step = curPrefs.skip * 1000L
                 val total = if (player.duration > 0) player.duration else Long.MAX_VALUE
+                fun seekDelta(deltaMs: Long, flashPrefix: String) {
+                    val target = (player.currentPosition + deltaMs).coerceIn(0L, total)
+                    player.seekTo(target)
+                    pos = target
+                    if (dur > 0) frac.floatValue = (target.toFloat() / dur).coerceIn(0f, 1f)
+                    seekFlash = "$flashPrefix${curPrefs.skip}s"
+                    seekN++
+                }
                 when (code) {
+                    android.view.KeyEvent.KEYCODE_ESCAPE -> if (isTv && panel == null && ev.nativeKeyEvent.repeatCount == 0) {
+                        onClose()
+                        true
+                    } else false
                     android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                         if (player.isPlaying) player.pause() else player.play()
                         playFlash = player.playWhenReady; playN++; tick++
@@ -635,23 +651,21 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
                     android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> { pickNext()?.let { go(it) }; true }
                     android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { prev?.let { go(it) }; true }
                     android.view.KeyEvent.KEYCODE_MEDIA_REWIND -> {
-                        player.seekTo((player.currentPosition - step).coerceAtLeast(0L))
-                        seekFlash = "r−${curPrefs.skip}s"; seekN++; tick++
+                        seekDelta(-step, "r−"); tick++
                         true
                     }
                     android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                        player.seekTo((player.currentPosition + step).coerceAtMost(total))
-                        seekFlash = "f+${curPrefs.skip}s"; seekN++; tick++
+                        seekDelta(step, "f+"); tick++
                         true
                     }
                     android.view.KeyEvent.KEYCODE_DPAD_LEFT -> if (!show && panel == null) {
-                        player.seekTo((player.currentPosition - step).coerceAtLeast(0L))
-                        seekFlash = "r−${curPrefs.skip}s"; seekN++; tick++
+                        seekDelta(-step, "r−")
+                        if (!isTv) tick++
                         true
                     } else { tick++; false }
                     android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> if (!show && panel == null) {
-                        player.seekTo((player.currentPosition + step).coerceAtMost(total))
-                        seekFlash = "f+${curPrefs.skip}s"; seekN++; tick++
+                        seekDelta(step, "f+")
+                        if (!isTv) tick++
                         true
                     } else { tick++; false }
                     android.view.KeyEvent.KEYCODE_DPAD_UP,
@@ -660,9 +674,14 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
                     } else { tick++; false }
                     android.view.KeyEvent.KEYCODE_DPAD_CENTER,
                     android.view.KeyEvent.KEYCODE_ENTER -> if (!show && panel == null) {
-                        val will = !player.playWhenReady
-                        if (will) player.play() else player.pause()
-                        playFlash = will; playN++; show = true; tick++
+                        if (isTv) {
+                            seekFlash = ""
+                            show = true; tick++
+                        } else {
+                            val will = !player.playWhenReady
+                            if (will) player.play() else player.pause()
+                            playFlash = will; playN++; show = true; tick++
+                        }
                         true
                     } else { tick++; false }
                     else -> false
@@ -670,12 +689,20 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
             },
     ) {
         val land = maxWidth > maxHeight
-        val endPad by animateDpAsState(if (land && panel != null) 300.dp else 0.dp, label = "endPad")
+        val endPad by animateDpAsState(if (land && !isTv && panel != null) 300.dp else 0.dp, label = "endPad")
         val effFit = if (ratio > 0f && fit == 0) 1 else fit
 
         Box(Modifier.fillMaxSize().windowInsetsPadding(cutV).padding(start = sideInset, end = sideInset + endPad.coerceAtLeast(0.dp)), contentAlignment = Alignment.Center) {
             AndroidView(
-                factory = { PlayerView(it).apply { useController = false; setShutterBackgroundColor(android.graphics.Color.BLACK) } },
+                factory = {
+                    PlayerView(it).apply {
+                        useController = false
+                        setShutterBackgroundColor(android.graphics.Color.BLACK)
+                        isFocusable = false
+                        isFocusableInTouchMode = false
+                        descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                    }
+                },
                 update = {
                     it.player = player
                     it.resizeMode = when (effFit) {
@@ -801,15 +828,31 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
             }
         }
         val subArea = Modifier.padding(start = sideInset, end = sideInset + endPad.coerceAtLeast(0.dp))
+        var tvBotControlsH by remember { mutableStateOf(220.dp) }
+        var upDismissed by remember(video.id) { mutableStateOf(false) }
+        var replayDismissed by remember(video.id) { mutableStateOf(false) }
+        LaunchedEffect(ended) { if (!ended) { upDismissed = false; replayDismissed = false } }
+        val upTarget = remember(video.id, ended, autoNext, repMode) { if (ended && !autoNext && repMode == 0) pickNext() else null }
+        val showUp = upTarget != null && !upDismissed && !inPip
+        val autoReplay = ended && !autoNext && repMode == 0 && upTarget == null && !inPip && !replayDismissed
+        val busy = boosting || dragging || hud != null || (!isTv && seekFlash.isNotEmpty()) || (!isTv && pfA.value > 0f) || showUp
+        val controlsShown = show && ready && !busy
+        val tvAssLift by animateDpAsState(if (isTv && controlsShown) tvBotControlsH + 10.dp else 0.dp, label = "tvAssLift")
+
         val ass = assScript ?: embScript
-        if (subs && ass != null) AssFile(ass, player, vSize, subArea)
-        else if (subs && assMode && cueLines.isNotEmpty()) SubLayer(cueLines, vSize, noTime, subArea)
+        if (subs && ass != null) AssFile(ass, player, vSize, subArea, bottomLift = tvAssLift.coerceAtLeast(0.dp))
+        else if (subs && assMode && cueLines.isNotEmpty()) SubLayer(cueLines, vSize, noTime, subArea, bottomLift = tvAssLift.coerceAtLeast(0.dp))
         if (subs && !assMode && cueList.isNotEmpty()) {
             val richCues = remember(cueList) { cueList.mapNotNull { it.text }.map { parseRichCue(it, keepColors = true) }.filter { it.plainText.isNotBlank() } }
             if (richCues.isNotEmpty()) {
                 val topAlign = richCues.any { (it.align ?: 2) >= 7 }
                 val midAlign = !topAlign && richCues.any { (it.align ?: 2) in 4..6 }
-                val subBottom by animateDpAsState(if (show) 112.dp else 30.dp, label = "subBottom")
+                val subBottomTarget = if (isTv) {
+                    if (controlsShown) tvBotControlsH + 10.dp else 30.dp
+                } else {
+                    if (show) 112.dp else 30.dp
+                }
+                val subBottom by animateDpAsState(subBottomTarget, label = "subBottom")
                 val sp = if (inPip) listOf(8, 9, 10, 12)[subSize].sp else listOf(14, 16, 19, 24)[subSize].sp
                 val boxAlign = when {
                     topAlign -> Alignment.TopCenter
@@ -843,13 +886,6 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
             }
         }
 
-        var upDismissed by remember(video.id) { mutableStateOf(false) }
-        var replayDismissed by remember(video.id) { mutableStateOf(false) }
-        LaunchedEffect(ended) { if (!ended) { upDismissed = false; replayDismissed = false } }
-        val upTarget = remember(video.id, ended, autoNext, repMode) { if (ended && !autoNext && repMode == 0) pickNext() else null }
-        val showUp = upTarget != null && !upDismissed && !inPip
-        val autoReplay = ended && !autoNext && repMode == 0 && upTarget == null && !inPip && !replayDismissed
-        val busy = boosting || dragging || hud != null || seekFlash.isNotEmpty() || pfA.value > 0f || showUp
         if (replayAsk || autoReplay) {
             val first = queue.firstOrNull() ?: video
             ReplayDialog(
@@ -867,7 +903,7 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
                 else UpNext(it, prefs.upSecs, onPlay = { go(it) }, onCancel = { upDismissed = true })
             }
         }
-        PAnim(show && ready && !busy, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
+        PAnim(controlsShown, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
             val padEnd = endPad.coerceAtLeast(0.dp)
             if (isTv) {
                 val replay = ended && repMode == 0 && (!autoNext || (if (shuffle) queue.size > 1 else next == null))
@@ -891,10 +927,14 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
                     fraction = frac.floatValue,
                     padEnd = padEnd,
                     onClose = onClose,
+                    onHide = { show = false },
                     onTogglePanel = ::togglePanel,
                     onPrev = { go(prev) },
                     onSkipBack = {
-                        player.seekTo((player.currentPosition - curPrefs.skip * 1000L).coerceAtLeast(0))
+                        val target = (player.currentPosition - curPrefs.skip * 1000L).coerceAtLeast(0L)
+                        player.seekTo(target)
+                        pos = target
+                        if (dur > 0) frac.floatValue = (target.toFloat() / dur).coerceIn(0f, 1f)
                         seekFlash = "r−${curPrefs.skip}s"; seekN++; tick++
                     },
                     onPlayPauseOrReplay = {
@@ -904,18 +944,25 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
                         tick++
                     },
                     onSkipForward = {
-                        player.seekTo((player.currentPosition + curPrefs.skip * 1000L).coerceAtMost(player.duration.coerceAtLeast(0)))
+                        val target = (player.currentPosition + curPrefs.skip * 1000L).coerceAtMost(player.duration.coerceAtLeast(0L))
+                        player.seekTo(target)
+                        pos = target
+                        if (dur > 0) frac.floatValue = (target.toFloat() / dur).coerceIn(0f, 1f)
                         seekFlash = "f+${curPrefs.skip}s"; seekN++; tick++
                     },
                     onNext = { go(pickNext()) },
                     onSeekBy = { deltaMs ->
                         val total = player.duration.coerceAtLeast(0L)
-                        player.seekTo((player.currentPosition + deltaMs).coerceIn(0L, total))
+                        val target = (player.currentPosition + deltaMs).coerceIn(0L, total)
+                        player.seekTo(target)
+                        pos = target
+                        if (dur > 0) frac.floatValue = (target.toFloat() / dur).coerceIn(0f, 1f)
                         seekFlash = if (deltaMs < 0) "r−${curPrefs.skip}s" else "f+${curPrefs.skip}s"
                         seekN++; tick++
                     },
                     onCycleRepeat = { repMode = (repMode + 1) % 3 },
                     onKeepAlive = { tick++ },
+                    onBottomHeight = { if (it > 0.dp) tvBotControlsH = it },
                 )
             } else {
             val corner by animateDpAsState(if (isPlaying) 20.dp else 30.dp, label = "playCorner")
@@ -991,14 +1038,12 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
             }
         }
 
-        PAnim(
-            shownPanel != null,
-            Modifier.align(if (land) Alignment.CenterEnd else Alignment.BottomCenter),
-            enter = if (land) slideInHorizontally { it } + fadeIn() else slideInVertically { it } + fadeIn(),
-            exit = if (land) slideOutHorizontally { it } + fadeOut() else slideOutVertically { it } + fadeOut(),
-        ) {
-            val shown = shownPanel ?: lastPanel
-            if (isTv) {
+        if (isTv && panel != null) {
+            val shown = panel ?: lastPanel
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = { panel = null },
+                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+            ) {
                 TvPlayerPanel(
                     shown = shown,
                     video = video,
@@ -1019,6 +1064,8 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
                     ratio = ratio,
                     sleepEnd = sleepEnd,
                     nowMs = nowMs,
+                    pos = pos,
+                    dur = dur,
                     shuffle = shuffle,
                     autoNext = autoNext,
                     onClose = { panel = null },
@@ -1039,7 +1086,16 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
                     onAutoNextToggle = { autoNext = !autoNext },
                     onSelectVideo = { panel = null; onSelect(it) },
                 )
-            } else {
+            }
+        }
+
+        PAnim(
+            shownPanel != null && !isTv,
+            Modifier.align(if (land) Alignment.CenterEnd else Alignment.BottomCenter),
+            enter = if (land) slideInHorizontally { it } + fadeIn() else slideInVertically { it } + fadeIn(),
+            exit = if (land) slideOutHorizontally { it } + fadeOut() else slideOutVertically { it } + fadeOut(),
+        ) {
+            val shown = shownPanel ?: lastPanel
             val (pIcon, pTitle, pSub) = when (shown) {
                 "speed" -> Triple("speed", t("Playback speed"), if (speed == 1f) t("Normal") else fmtSpeed(speed))
                 "subs" -> Triple("closed_caption", t("Subtitles"), if (subUri != null) subName else t("No file loaded"))
@@ -1145,7 +1201,6 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
                         }
                     }
                 }
-            }
             }
         }
 

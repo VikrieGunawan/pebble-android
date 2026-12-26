@@ -20,6 +20,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,9 +37,12 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -46,12 +50,16 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -118,8 +126,42 @@ fun TvShell(
     val lowRam = LocalLowRam.current
     val tvP = rememberTvPalette()
     var sidebarExpanded by remember { mutableStateOf(false) }
+    var openSidebarSeq by remember { mutableIntStateOf(0) }
+    val homeList = rememberLazyListState()
+    val searchGrid = rememberLazyGridState()
+    val curLibGrid = libGridFor(libFolder ?: "")
+    val topFocusReq = remember { FocusRequester() }
+    val emptyAnchorReq = remember { FocusRequester() }
 
-    BackHandler(tab != 0) {
+    val favsList = remember(visible, prefs.favs) { visible.filter { it.uri.toString() in prefs.favs } }
+    val histList = remember(visible, prefs.progress) {
+        visible.filter { it.uri.toString() in prefs.progress }
+            .sortedByDescending { prefs.progress[it.uri.toString()]?.ts ?: 0L }
+    }
+    val isCurTabEmpty = granted && scanned && when (tab) {
+        2 -> favsList.isEmpty()
+        3 -> histList.isEmpty()
+        else -> false
+    }
+    val isCurTabScrolled = when (tab) {
+        0 -> homeList.firstVisibleItemIndex > 0 || homeList.firstVisibleItemScrollOffset > 0
+        1 -> curLibGrid.firstVisibleItemIndex > 0 || curLibGrid.firstVisibleItemScrollOffset > 0
+        2 -> favGrid.firstVisibleItemIndex > 0 || favGrid.firstVisibleItemScrollOffset > 0
+        3 -> histGrid.firstVisibleItemIndex > 0 || histGrid.firstVisibleItemScrollOffset > 0
+        5 -> searchGrid.firstVisibleItemIndex > 0 || searchGrid.firstVisibleItemScrollOffset > 0
+        else -> false
+    }
+
+    // Back behavior: if sidebar is hidden, bring sidebar back first (except inside Library subfolder, go up one level).
+    BackHandler(!sidebarExpanded) {
+        if (tab == 1 && !libFolder.isNullOrBlank()) {
+            val segs = libFolder.split('/').filter { it.isNotBlank() }
+            onOpenFolder(if (segs.size <= 1) null else segs.dropLast(1).joinToString("/") + "/")
+        } else {
+            openSidebarSeq++
+        }
+    }
+    BackHandler(sidebarExpanded && tab != 0) {
         if (tab == 1 && !libFolder.isNullOrBlank()) {
             val segs = libFolder.split('/').filter { it.isNotBlank() }
             onOpenFolder(if (segs.size <= 1) null else segs.dropLast(1).joinToString("/") + "/")
@@ -154,13 +196,15 @@ fun TvShell(
             ) { curTab ->
                 when {
                     curTab == 4 -> TvSettingsScreen(prefs, store, all, onRefresh, onClearAll)
-                    !granted -> TvPermissionPrompt(onAskPerm)
+                    !granted -> TvPermissionPrompt(onAskPerm, topFocusReq = topFocusReq)
                     !scanned -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(Modifier.size(56.dp), color = MaterialTheme.colorScheme.primary, strokeWidth = 5.dp)
                     }
                     curTab == 0 -> TvHomeScreen(
                         prefs = prefs,
                         videos = visible,
+                        listState = homeList,
+                        topFocusReq = topFocusReq,
                         onRefresh = onRefresh,
                         onPlay = onPlay,
                         onOpenFolder = { f ->
@@ -176,19 +220,59 @@ fun TvShell(
                         onFolder = onOpenFolder,
                         onPlay = onPlay,
                         gridFor = libGridFor,
+                        topFocusReq = topFocusReq,
                     )
-                    curTab == 2 -> TvFavoritesScreen(
-                        prefs = prefs,
-                        store = store,
-                        favs = visible.filter { it.uri.toString() in prefs.favs },
-                        onPlay = onPlay,
-                        grid = favGrid,
-                    )
-                    curTab == 3 -> {
-                        val list = visible
-                            .filter { it.uri.toString() in prefs.progress }
-                            .sortedByDescending { prefs.progress[it.uri.toString()]?.ts ?: 0L }
-                        TvHistoryScreen(prefs, store, list, onPlay, histGrid)
+                    curTab == 2 -> Box(Modifier.fillMaxSize()) {
+                        TvFavoritesScreen(
+                            prefs = prefs,
+                            store = store,
+                            favs = favsList,
+                            onPlay = onPlay,
+                            grid = favGrid,
+                            topFocusReq = topFocusReq,
+                        )
+                        if (favsList.isEmpty()) {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .focusRequester(emptyAnchorReq)
+                                    .onPreviewKeyEvent { ev ->
+                                        if (ev.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                                            ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                                        ) {
+                                            openSidebarSeq++
+                                            true
+                                        } else false
+                                    }
+                                    .focusable(),
+                            )
+                        }
+                    }
+                    curTab == 3 -> Box(Modifier.fillMaxSize()) {
+                        TvHistoryScreen(
+                            prefs = prefs,
+                            store = store,
+                            list = histList,
+                            onPlay = onPlay,
+                            grid = histGrid,
+                            topFocusReq = topFocusReq,
+                        )
+                        if (histList.isEmpty()) {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .focusRequester(emptyAnchorReq)
+                                    .onPreviewKeyEvent { ev ->
+                                        if (ev.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                                            ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                                        ) {
+                                            openSidebarSeq++
+                                            true
+                                        } else false
+                                    }
+                                    .focusable(),
+                            )
+                        }
                     }
                     else -> TvSearchScreen(
                         prefs = prefs,
@@ -196,6 +280,8 @@ fun TvShell(
                         query = query,
                         onQuery = onQuery,
                         onPlay = onPlay,
+                        grid = searchGrid,
+                        topFocusReq = topFocusReq,
                     )
                 }
             }
@@ -227,9 +313,24 @@ fun TvShell(
             activeTab = tab,
             profile = prefs.profile,
             expanded = sidebarExpanded,
+            openTrigger = openSidebarSeq,
             onExpandedChange = { sidebarExpanded = it },
             onSelectTab = onTab,
             onProfile = onProfile,
+            onDpadRightFromNav = {
+                when {
+                    tab == 4 -> false
+                    isCurTabEmpty -> {
+                        runCatching { emptyAnchorReq.requestFocus() }
+                        true
+                    }
+                    !isCurTabScrolled && scanned -> {
+                        runCatching { topFocusReq.requestFocus() }
+                        true
+                    }
+                    else -> false
+                }
+            },
         )
     }
 }
@@ -239,9 +340,11 @@ private fun TvSidebar(
     activeTab: Int,
     profile: com.pebble.player.data.Profile,
     expanded: Boolean,
+    openTrigger: Int,
     onExpandedChange: (Boolean) -> Unit,
     onSelectTab: (Int) -> Unit,
     onProfile: () -> Unit,
+    onDpadRightFromNav: () -> Boolean,
 ) {
     val lowRam = LocalLowRam.current
     val tvP = rememberTvPalette()
@@ -253,6 +356,17 @@ private fun TvSidebar(
     var focusedIdx by remember { mutableIntStateOf(-1) }
     var isInside by remember { mutableStateOf(false) }
     var redirecting by remember { mutableStateOf(false) }
+
+    LaunchedEffect(openTrigger) {
+        if (openTrigger > 0) {
+            val idx = navItems.indexOfFirst { it.id == currentActiveTab }.coerceAtLeast(0)
+            focusedIdx = idx
+            onExpandedChange(true)
+            delay(30)
+            runCatching { allReqs[idx].requestFocus() }
+        }
+    }
+
     val width by animateDpAsState(
         targetValue = if (expanded) 268.dp else 76.dp,
         animationSpec = if (lowRam) tween(0) else spring(dampingRatio = 0.82f, stiffness = 360f),
@@ -286,6 +400,10 @@ private fun TvSidebar(
                         focusedIdx = prev
                         runCatching { allReqs[prev].requestFocus() }
                         true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        // Scroll-aware top focus / empty-tab collapse applies to nav items only (NOT Profile).
+                        if (focusedIdx in navItems.indices) onDpadRightFromNav() else false
                     }
                     else -> false
                 }
@@ -452,11 +570,22 @@ private fun TvSidebar(
 private fun TvHomeScreen(
     prefs: Prefs,
     videos: List<Video>,
+    listState: LazyListState,
+    topFocusReq: FocusRequester,
     onRefresh: () -> Unit,
     onPlay: (Video, List<Video>) -> Unit,
     onOpenFolder: (String?) -> Unit,
 ) {
     val openMenu = LocalVideoMenu.current
+    val openFolderMenu = LocalFolderMenu.current
+    val scope = rememberCoroutineScope()
+    val scrollToTop: () -> Unit = {
+        scope.launch {
+            if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) {
+                listState.animateScrollToItem(0, 0)
+            }
+        }
+    }
     val cont = remember(videos, prefs.progress) {
         videos.filter { v -> prefs.progress[v.uri.toString()]?.let { it.dur > 0 && it.pos in 3000 until it.dur - 5000 } == true }
             .sortedByDescending { prefs.progress[it.uri.toString()]?.ts ?: 0L }
@@ -480,7 +609,14 @@ private fun TvHomeScreen(
                 ) { Icon("movie", null, Modifier.size(42.dp), tint = MaterialTheme.colorScheme.primary) }
                 Text(t("No videos found"), style = MaterialTheme.typography.headlineMedium, color = tvP.text, fontWeight = FontWeight.Bold)
                 Text(t("Add videos to your phone, then tap Scan again."), color = tvP.textMuted)
-                TvActionPill(t("Scan again"), "sync", primary = true, onClick = onRefresh)
+                TvActionPill(
+                    text = t("Scan again"),
+                    icon = "sync",
+                    primary = true,
+                    modifier = Modifier.focusRequester(topFocusReq),
+                    autoScroll = false,
+                    onClick = onRefresh,
+                )
             }
         }
         return
@@ -542,7 +678,8 @@ private fun TvHomeScreen(
 
         // Scrollable TV hero info + horizontal swimlanes.
         LazyColumn(
-            Modifier.fillMaxSize(),
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = 28.dp, bottom = 44.dp),
             verticalArrangement = Arrangement.spacedBy(26.dp),
         ) {
@@ -626,12 +763,17 @@ private fun TvHomeScreen(
                             text = if (heroIsCont) t("Resume") else t("Play"),
                             icon = "play_arrow",
                             primary = true,
+                            modifier = Modifier.focusRequester(topFocusReq),
                             height = 50.dp,
+                            autoScroll = false,
+                            onFocused = scrollToTop,
                         ) { onPlay(hero, videos) }
                         TvActionPill(
                             text = t("Shuffle"),
                             icon = "shuffle",
                             height = 50.dp,
+                            autoScroll = false,
+                            onFocused = scrollToTop,
                         ) {
                             val l = videos.shuffled()
                             onPlay(l.first(), l)
@@ -640,11 +782,14 @@ private fun TvHomeScreen(
                             text = t("Scan again"),
                             icon = "sync",
                             height = 50.dp,
+                            autoScroll = false,
+                            onFocused = scrollToTop,
                             onClick = onRefresh,
                         )
                         Box(
                             Modifier
                                 .size(50.dp)
+                                .onFocusChanged { if (it.isFocused || it.hasFocus) scrollToTop() }
                                 .tvFocusRing(CircleShape, focusedColor = tvP.focusBorder, focusedWidth = 2.5.dp)
                                 .clip(CircleShape)
                                 .background(tvP.chipBg)
@@ -699,6 +844,7 @@ private fun TvHomeScreen(
                                 name = entry.key.trimEnd('/').substringAfterLast('/').ifBlank { t("Videos") },
                                 count = entry.value,
                                 onClick = { onOpenFolder(entry.key.ifBlank { null }) },
+                                onMenu = if (entry.key.isNotBlank()) ({ openFolderMenu(entry.key) }) else null,
                             )
                         }
                     }
@@ -802,7 +948,6 @@ internal fun TvVideoCard(
                 if (now && !focused) onFocus()
                 focused = now
             }
-            .tvAutoScroll(focused, extraPadDp = 18)
             .onPreviewKeyEvent { ev ->
                 if (ev.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU) {
                     onMenu()
@@ -894,7 +1039,12 @@ internal fun TvVideoCard(
 }
 
 @Composable
-internal fun TvFolderTile(name: String, count: Int, onClick: () -> Unit) {
+internal fun TvFolderTile(
+    name: String,
+    count: Int,
+    onMenu: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     val lowRam = LocalLowRam.current
     val tvP = rememberTvPalette()
     val accent = MaterialTheme.colorScheme.primary
@@ -912,7 +1062,15 @@ internal fun TvFolderTile(name: String, count: Int, onClick: () -> Unit) {
                 scaleY = sc
             }
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
-            .tvAutoScroll(focused, extraPadDp = 18)
+            .onPreviewKeyEvent { ev ->
+                if (onMenu != null &&
+                    ev.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                    ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU
+                ) {
+                    onMenu()
+                    true
+                } else false
+            }
             .clip(RoundedCornerShape(20.dp))
             .background(if (focused) tvP.focusBg else tvP.card)
             .tvFocusHalo(
@@ -922,7 +1080,7 @@ internal fun TvFolderTile(name: String, count: Int, onClick: () -> Unit) {
                 idleBorder = tvP.cardBorder,
                 borderWidth = 2.5.dp,
             )
-            .tvClickable(onClick = onClick)
+            .tvCombinedClickable(onClick = onClick, onLongClick = onMenu)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),

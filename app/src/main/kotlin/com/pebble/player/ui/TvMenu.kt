@@ -847,7 +847,10 @@ private fun TvMenuRow(
     val tvP = rememberTvPalette()
     val lowRam = LocalLowRam.current
     val cs = MaterialTheme.colorScheme
-    val accent = if (danger) cs.error else cs.primary
+    val accent = if (danger) {
+        if (tvP.isLight) Color(0xFFC62828) else Color(0xFFD32F2F)
+    } else cs.primary
+    val dangerIdleFg = if (tvP.isLight) Color(0xFFC62828) else Color(0xFFFFB4AB)
     var focused by remember { mutableStateOf(false) }
     val sc by animateFloatAsState(
         targetValue = if (focused && !lowRam) 1.018f else 1f,
@@ -865,7 +868,7 @@ private fun TvMenuRow(
     )
     val fg = when {
         focused -> Color.White
-        danger -> if (tvP.isLight) cs.error else Color(0xFFFFB4AB)
+        danger -> dangerIdleFg
         else -> tvP.text
     }
 
@@ -884,7 +887,7 @@ private fun TvMenuRow(
                 focused = focused,
                 shape = RoundedCornerShape(18.dp),
                 accent = accent,
-                idleBorder = tvP.cardBorder,
+                idleBorder = if (danger) accent.copy(alpha = if (tvP.isLight) 0.35f else 0.45f) else tvP.cardBorder,
                 borderWidth = 2.dp,
             )
             .tvClickable(onClick = onClick)
@@ -899,13 +902,23 @@ private fun TvMenuRow(
                 .background(
                     when {
                         focused -> Color.White.copy(alpha = 0.22f)
-                        accentIcon || danger -> accent.copy(alpha = if (tvP.isLight) 0.16f else 0.22f)
+                        accentIcon || danger -> accent.copy(alpha = if (tvP.isLight) 0.16f else 0.28f)
                         else -> tvP.chipBg
                     },
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, null, Modifier.size(20.dp), tint = if (focused) Color.White else if (accentIcon || danger) accent else tvP.text)
+            Icon(
+                icon,
+                null,
+                Modifier.size(20.dp),
+                tint = when {
+                    focused -> Color.White
+                    danger -> dangerIdleFg
+                    accentIcon -> accent
+                    else -> tvP.text
+                },
+            )
         }
         Text(
             label,

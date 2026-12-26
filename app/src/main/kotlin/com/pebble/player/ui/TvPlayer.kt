@@ -26,9 +26,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -43,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -60,6 +63,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -254,6 +259,7 @@ internal fun TvPlayerControls(
     fraction: Float,
     padEnd: Dp,
     onClose: () -> Unit,
+    onHide: () -> Unit,
     onTogglePanel: (String) -> Unit,
     onPrev: () -> Unit,
     onSkipBack: () -> Unit,
@@ -263,10 +269,13 @@ internal fun TvPlayerControls(
     onSeekBy: (Long) -> Unit,
     onCycleRepeat: () -> Unit,
     onKeepAlive: () -> Unit,
+    onBottomHeight: (Dp) -> Unit = {},
 ) {
+    val density = LocalDensity.current
     val replay = ended && repMode == 0 && (!autoNext || (if (shuffle) queueSize > 1 else !hasNext))
 
     val backReq = remember { FocusRequester() }
+    val hideReq = remember { FocusRequester() }
     val queueReq = remember { FocusRequester() }
     val seekReq = remember { FocusRequester() }
     val prevReq = remember { FocusRequester() }
@@ -313,7 +322,7 @@ internal fun TvPlayerControls(
                 modifier = Modifier
                     .focusRequester(backReq)
                     .focusProperties {
-                        right = queueReq
+                        right = hideReq
                         down = seekReq
                         up = FocusRequester.Cancel
                         left = FocusRequester.Cancel
@@ -340,13 +349,29 @@ internal fun TvPlayerControls(
                 }
             }
             TvToolPill(
+                icon = "visibility_off",
+                label = t("Hide controls"),
+                active = false,
+                modifier = Modifier
+                    .focusRequester(hideReq)
+                    .focusProperties {
+                        left = backReq
+                        right = queueReq
+                        down = seekReq
+                        up = FocusRequester.Cancel
+                    },
+                onFocused = onKeepAlive,
+            ) {
+                onHide()
+            }
+            TvToolPill(
                 icon = "queue_music",
                 label = t("Queue"),
                 active = panel == "queue",
                 modifier = Modifier
                     .focusRequester(queueReq)
                     .focusProperties {
-                        left = backReq
+                        left = hideReq
                         down = seekReq
                         up = FocusRequester.Cancel
                         right = FocusRequester.Cancel
@@ -363,10 +388,11 @@ internal fun TvPlayerControls(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                .onSizeChanged { onBottomHeight(with(density) { it.height.toDp() }) }
                 .background(
                     Brush.verticalGradient(
                         0f to Color.Transparent,
-                        0.28f to Color.Black.copy(alpha = 0.58f),
+                        0.18f to Color.Black.copy(alpha = 0.56f),
                         1f to Color.Black.copy(alpha = 0.94f),
                     ),
                 )
@@ -793,8 +819,9 @@ private fun TvToolPill(
 }
 
 /**
- * Overhauled right-side cinema-glass Leanback TV panel for:
- * Speed, Audio, Subtitles, Video ratio, Sleep timer, and Up next Queue (WITH 16:9 video thumbnails!).
+ * Centered SOLID (non-transparent) Android TV popup menu rendered inside a Dialog for:
+ * Speed, Audio, Subtitles, Video ratio, richer Sleep timer, and Mobile-matched 2-column Queue.
+ * Focus is trapped inside the Dialog window, and pressing Back once closes it cleanly.
  */
 @Composable
 internal fun TvPlayerPanel(
@@ -817,6 +844,8 @@ internal fun TvPlayerPanel(
     ratio: Float,
     sleepEnd: Long,
     nowMs: Long,
+    pos: Long,
+    dur: Long,
     shuffle: Boolean,
     autoNext: Boolean,
     onClose: () -> Unit,
@@ -838,88 +867,189 @@ internal fun TvPlayerPanel(
     onSelectVideo: (Video) -> Unit,
 ) {
     val accent = MaterialTheme.colorScheme.primary
+    val tvP = rememberTvPalette()
+    val panelBg = if (tvP.isAmoled) Color(0xFF08080B) else Color(0xFF141122)
     val closeFocus = remember { FocusRequester() }
     LaunchedEffect(shown) {
         delay(80)
         runCatching { closeFocus.requestFocus() }
     }
-    BackHandler { onClose() }
 
-    val sleepMinsLeft = if (sleepEnd > 0L) ((sleepEnd - nowMs) / 60000 + 1).coerceAtLeast(1) else 0L
+    // Live per-second clock for Sleep timer countdown even when video playback is paused.
+    var liveNow by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    var sleepTotalMs by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(sleepEnd) {
+        val now = SystemClock.elapsedRealtime()
+        liveNow = now
+        if (sleepEnd > now && sleepTotalMs < sleepEnd - now) {
+            sleepTotalMs = sleepEnd - now
+        } else if (sleepEnd == 0L) {
+            sleepTotalMs = 0L
+        }
+        while (sleepEnd > 0L) {
+            liveNow = SystemClock.elapsedRealtime()
+            if (liveNow >= sleepEnd) break
+            delay(1000L)
+        }
+    }
+    val effNow = maxOf(nowMs, liveNow)
+    val sleepRemMs = if (sleepEnd > 0L) (sleepEnd - effNow).coerceAtLeast(0L) else 0L
+    val sleepMinsLeft = if (sleepEnd > 0L) ((sleepRemMs / 60000L) + 1L).coerceAtLeast(1L) else 0L
+
     val (pIcon, pTitle, pSub) = when (shown) {
         "speed" -> Triple("speed", t("Playback speed"), if (speed == 1f) t("Normal") else fmtSpeed(speed))
         "subs" -> Triple("closed_caption", t("Subtitles"), if (subUri != null) subName else t("No file loaded"))
         "audio" -> Triple("graphic_eq", t("Audio"), t("Volume and sound"))
         "ratio" -> Triple("aspect_ratio", t("Video ratio"), FITS.getOrElse(fit) { t("Fit") })
         "queue" -> Triple("queue_music", t("Up next"), t("{0} videos", queue.size))
-        else -> Triple("timer", t("Sleep timer"), if (sleepEnd > 0) t("Pausing in {0} min", sleepMinsLeft) else t("Off"))
+        else -> Triple("timer", t("Sleep timer"), if (sleepEnd > 0L) t("Pausing in {0} min", sleepMinsLeft) else t("Off"))
     }
 
     Column(
         Modifier
-            .fillMaxHeight()
-            .width(390.dp)
-            .clip(RoundedCornerShape(topStart = 30.dp, bottomStart = 30.dp))
-            .background(Color(0xEE110D1D))
-            .border(1.dp, accent.copy(alpha = 0.25f), RoundedCornerShape(topStart = 30.dp, bottomStart = 30.dp))
-            .padding(22.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .fillMaxWidth(if (shown == "queue") 0.92f else 0.80f)
+            .widthIn(max = if (shown == "queue") 920.dp else 560.dp)
+            .heightIn(max = 600.dp)
+            .clip(RoundedCornerShape(30.dp))
+            .background(panelBg)
+            .border(1.5.dp, accent.copy(alpha = 0.42f), RoundedCornerShape(30.dp))
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Box(
                 Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(15.dp))
                     .background(accent),
                 contentAlignment = Alignment.Center,
-            ) { Icon(pIcon, null, Modifier.size(23.dp), tint = Color.White) }
+            ) { Icon(pIcon, null, Modifier.size(24.dp), tint = Color.White) }
             Column(Modifier.weight(1f)) {
-                Text(pTitle, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(pSub, color = Color.White.copy(alpha = 0.68f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(pTitle, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(pSub, color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            var closeFocused by remember { mutableStateOf(false) }
-            Box(
-                Modifier
-                    .size(42.dp)
-                    .focusRequester(closeFocus)
-                    .onFocusChanged { closeFocused = it.isFocused || it.hasFocus }
-                    .clip(CircleShape)
-                    .background(if (closeFocused) accent else Color.White.copy(alpha = 0.14f))
-                    .tvFocusHalo(focused = closeFocused, shape = CircleShape, accent = accent, idleBorder = Color.White.copy(alpha = 0.14f), borderWidth = 2.dp)
-                    .tvClickable(onClick = onClose),
-                contentAlignment = Alignment.Center,
-            ) { Icon("close", t("Close"), Modifier.size(20.dp), tint = Color.White) }
+            TvToolPill(
+                icon = "close",
+                label = t("Close"),
+                active = false,
+                modifier = Modifier.focusRequester(closeFocus),
+                onClick = onClose,
+            )
         }
 
         if (shown == "queue") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TvPanelTile("shuffle", t("Shuffle"), shuffle, Modifier.weight(1f)) { onShuffleToggle() }
-                TvPanelTile("skip_next", t("Auto next"), autoNext, Modifier.weight(1f)) { onAutoNextToggle() }
-            }
-            LazyColumn(
-                Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            val idx = queue.indexOfFirst { it.id == video.id }
+            val upcoming = if (idx >= 0) queue.drop(idx + 1) else queue
+            val earlier = if (idx > 0) queue.take(idx) else emptyList()
+            val curProg = prefs.progress[video.uri.toString()]
+            val curFrac = if (curProg != null && curProg.dur > 0) (curProg.pos.toFloat() / curProg.dur).coerceIn(0f, 1f) else 0f
+
+            // Widescreen 2-column TV adaptation of Mobile QueuePanel.
+            Row(
+                Modifier.weight(1f, fill = false).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                itemsIndexed(queue, key = { _, q -> q.id }) { i, q ->
-                    TvQueueVideoCard(
-                        v = q,
-                        index = i + 1,
-                        isCurrent = q.id == video.id,
-                        progFrac = prefs.progress[q.uri.toString()]?.let { if (it.dur > 0) (it.pos.toFloat() / it.dur).coerceIn(0f, 1f) else 0f } ?: 0f,
-                        onClick = { onSelectVideo(q) },
-                    )
+                Column(
+                    Modifier.weight(0.43f),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TvPanelTile("shuffle", t("Shuffle"), shuffle, Modifier.weight(1f)) { onShuffleToggle() }
+                        TvPanelTile("skip_next", t("Autoplay"), autoNext, Modifier.weight(1f)) { onAutoNextToggle() }
+                    }
+                    if (idx >= 0) {
+                        TvQueueHeroCard(
+                            video = video,
+                            indexLabel = t("{0} of {1} · {2}", idx + 1, queue.size, fmt(video.dur)),
+                            progFrac = curFrac,
+                            onClick = { onSelectVideo(video) },
+                        )
+                    }
+                }
+                LazyColumn(
+                    Modifier.weight(0.57f),
+                    verticalArrangement = Arrangement.spacedBy(9.dp),
+                ) {
+                    item(key = "h_up") {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(t("Up next"), color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                            if (upcoming.isNotEmpty()) {
+                                Text(
+                                    "${upcoming.size}",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(accent)
+                                        .padding(horizontal = 9.dp, vertical = 2.dp),
+                                )
+                            }
+                            Spacer(Modifier.weight(1f))
+                            if (upcoming.isNotEmpty()) {
+                                Text(
+                                    t("{0} left", fmt(upcoming.sumOf { it.dur })),
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+                    if (upcoming.isEmpty()) {
+                        item(key = "end") {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(Color.White.copy(alpha = 0.08f))
+                                    .padding(20.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    t("This is the last video in the queue"),
+                                    color = Color.White.copy(alpha = 0.74f),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+                    }
+                    itemsIndexed(upcoming, key = { _, q -> "u_${q.id}" }) { i, q ->
+                        val pf = prefs.progress[q.uri.toString()]?.let { if (it.dur > 0) (it.pos.toFloat() / it.dur).coerceIn(0f, 1f) else 0f } ?: 0f
+                        TvQueueRow(q, idx + 2 + i, next = i == 0, progFrac = pf, dim = false) { onSelectVideo(q) }
+                    }
+                    if (earlier.isNotEmpty()) {
+                        item(key = "h_prev") {
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(t("Played"), color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                                Text("${earlier.size}", color = Color.White.copy(alpha = 0.56f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        itemsIndexed(earlier, key = { _, q -> "e_${q.id}" }) { i, q ->
+                            val pf = prefs.progress[q.uri.toString()]?.let { if (it.dur > 0) (it.pos.toFloat() / it.dur).coerceIn(0f, 1f) else 0f } ?: 0f
+                            TvQueueRow(q, i + 1, next = false, progFrac = pf, dim = true) { onSelectVideo(q) }
+                        }
+                    }
                 }
             }
         } else {
             Column(
                 Modifier
-                    .weight(1f)
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 when (shown) {
                     "speed" -> {
-                        // Big live readout card + fine step buttons.
                         Column(
                             Modifier
                                 .fillMaxWidth()
@@ -930,12 +1060,7 @@ internal fun TvPlayerPanel(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Text(
-                                fmtSpeed(speed),
-                                color = Color.White,
-                                fontSize = 38.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                            )
+                            Text(fmtSpeed(speed), color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.ExtraBold)
                             LinearProgressIndicator(
                                 progress = { ((speed - 0.25f) / 2.75f).coerceIn(0f, 1f) },
                                 modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
@@ -1104,30 +1229,101 @@ internal fun TvPlayerPanel(
                     }
 
                     else -> {
-                        if (sleepEnd > 0L) {
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(accent.copy(alpha = 0.24f))
-                                    .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
-                                    .padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Icon("timer", null, Modifier.size(28.dp), tint = accent)
-                                Column(Modifier.weight(1f)) {
-                                    Text(t("Sleep timer"), color = accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold)
-                                    Text(t("Pausing in {0} min", sleepMinsLeft), color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        // Richer TV Sleep Timer with live MM:SS countdown hero + progress ring, End of video, and quick adjusters.
+                        val active = sleepEnd > 0L && sleepRemMs > 0L
+                        val ringFrac = if (active && sleepTotalMs > 0L) (sleepRemMs.toFloat() / sleepTotalMs).coerceIn(0f, 1f) else 0f
+                        val remainLeftVideoMs = (dur - pos).coerceAtLeast(0L)
+
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(if (active) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.07f))
+                                .border(1.dp, if (active) accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp))
+                                .padding(18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(
+                                    progress = { if (active) ringFrac else 1f },
+                                    modifier = Modifier.fillMaxSize(),
+                                    color = if (active) accent else Color.White.copy(alpha = 0.22f),
+                                    trackColor = Color.White.copy(alpha = 0.14f),
+                                    strokeWidth = 5.dp,
+                                )
+                                Icon(if (active) "bedtime" else "timer", null, Modifier.size(26.dp), tint = if (active) Color.White else Color.White.copy(alpha = 0.68f))
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    if (active) fmt(sleepRemMs) else t("Off"),
+                                    color = Color.White,
+                                    fontSize = 32.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                                Text(
+                                    if (active) t("Pausing in {0} min", sleepMinsLeft) else t("Pick a duration or pause when the video ends."),
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+
+                        if (active) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                TvPanelTile("remove", t("-5 min"), false, Modifier.weight(1f)) {
+                                    val next = (sleepEnd - 5 * 60_000L)
+                                    val now = SystemClock.elapsedRealtime()
+                                    if (next <= now + 10_000L) {
+                                        sleepTotalMs = 0L
+                                        onSleepEnd(0L)
+                                    } else {
+                                        onSleepEnd(next)
+                                    }
+                                }
+                                TvPanelTile("add", t("+5 min"), false, Modifier.weight(1f)) {
+                                    val next = sleepEnd + 5 * 60_000L
+                                    val now = SystemClock.elapsedRealtime()
+                                    sleepTotalMs = maxOf(sleepTotalMs, next - now)
+                                    onSleepEnd(next)
+                                }
+                                TvPanelTile("close", t("Cancel timer"), false, Modifier.weight(1.2f)) {
+                                    sleepTotalMs = 0L
+                                    onSleepEnd(0L)
                                 }
                             }
                         }
+
+                        if (remainLeftVideoMs > 10_000L) {
+                            TvPanelOption(
+                                icon = "schedule",
+                                label = t("End of video"),
+                                selected = false,
+                                trailing = fmt(remainLeftVideoMs),
+                            ) {
+                                sleepTotalMs = remainLeftVideoMs
+                                onSleepEnd(SystemClock.elapsedRealtime() + remainLeftVideoMs)
+                            }
+                        }
+
                         TvPanelHeader(t("Pause playback after"))
-                        val mins = listOf(0, 15, 30, 45, 60, 90)
-                        TvTwoColGrid(mins) { m ->
+                        val mins = listOf(0, 10, 15, 20, 30, 45, 60, 90, 120)
+                        TvThreeColGrid(mins) { m ->
                             val label = if (m == 0) t("Off") else t("{0} min", m)
-                            TvPanelTile("timer", label, m == 0 && sleepEnd == 0L, Modifier.fillMaxWidth()) {
-                                onSleepEnd(if (m == 0) 0L else SystemClock.elapsedRealtime() + m * 60000L)
+                            TvPanelTile(
+                                icon = if (m == 0) "close" else "timer",
+                                label = label,
+                                selected = m == 0 && !active,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                if (m == 0) {
+                                    sleepTotalMs = 0L
+                                    onSleepEnd(0L)
+                                } else {
+                                    val dMs = m * 60_000L
+                                    sleepTotalMs = dMs
+                                    onSleepEnd(SystemClock.elapsedRealtime() + dMs)
+                                }
                             }
                         }
                     }
@@ -1137,76 +1333,169 @@ internal fun TvPlayerPanel(
     }
 }
 
-/** Crisp 16:9 thumbnail queue item restored for Android TV Up Next / Queue panel. */
+/** Big 16:9 focusable Now Playing hero card for TV Queue left pane (mirrors Mobile QueuePanel). */
 @Composable
-private fun TvQueueVideoCard(
-    v: Video,
-    index: Int,
-    isCurrent: Boolean,
+private fun TvQueueHeroCard(
+    video: Video,
+    indexLabel: String,
     progFrac: Float,
     onClick: () -> Unit,
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val lowRam = LocalLowRam.current
-    val bmp = rememberThumb(v)
+    val th = rememberThumb(video)
     var focused by remember { mutableStateOf(false) }
     val sc by animateFloatAsState(
-        targetValue = if (focused && !lowRam) 1.022f else 1f,
+        targetValue = if (focused && !lowRam) 1.03f else 1f,
+        animationSpec = tween(if (lowRam) 0 else 130),
+        label = "tvQHeroSc",
+    )
+
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 9f)
+            .graphicsLayer {
+                scaleX = sc
+                scaleY = sc
+            }
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .clip(RoundedCornerShape(24.dp))
+            .background(Color(0xFF1D192B))
+            .tvFocusHalo(
+                focused = focused,
+                shape = RoundedCornerShape(24.dp),
+                accent = accent,
+                idleBorder = accent.copy(alpha = 0.55f),
+                borderWidth = 3.dp,
+            )
+            .tvClickable(onClick = onClick),
+    ) {
+        if (th != null) Image(th, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Icon("movie", null, Modifier.align(Alignment.Center).size(42.dp), tint = Color.White.copy(alpha = 0.5f))
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(0.28f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f))),
+        )
+        Row(
+            Modifier
+                .align(Alignment.TopStart)
+                .padding(12.dp)
+                .clip(RoundedCornerShape(50))
+                .background(accent)
+                .padding(start = 7.dp, end = 11.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon("play_arrow", null, Modifier.size(16.dp), tint = Color.White, fill = true)
+            Text(t("Now playing"), color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold)
+        }
+        Column(
+            Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 14.dp, bottom = if (progFrac > 0.01f) 14.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                video.name,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            Text(
+                indexLabel,
+                color = Color.White.copy(alpha = 0.78f),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        if (progFrac > 0.01f) {
+            LinearProgressIndicator(
+                progress = { progFrac },
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp),
+                color = accent,
+                trackColor = Color.White.copy(alpha = 0.25f),
+                drawStopIndicator = {},
+            )
+        }
+    }
+}
+
+/** Mobile-matched Queue row adapted for TV remote focus, thumbnails, NEXT badge, and file size. */
+@Composable
+private fun TvQueueRow(
+    q: Video,
+    n: Int,
+    next: Boolean,
+    progFrac: Float,
+    dim: Boolean,
+    onClick: () -> Unit,
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val lowRam = LocalLowRam.current
+    val th = rememberThumb(q)
+    var focused by remember { mutableStateOf(false) }
+    val sc by animateFloatAsState(
+        targetValue = if (focused && !lowRam) 1.02f else 1f,
         animationSpec = tween(if (lowRam) 0 else 120),
-        label = "tvQueueSc",
+        label = "tvQRowSc",
     )
     val bg by animateColorAsState(
         targetValue = when {
             focused -> accent
-            isCurrent -> accent.copy(alpha = 0.24f)
+            next -> accent.copy(alpha = 0.20f)
             else -> Color.White.copy(alpha = 0.07f)
         },
         animationSpec = tween(if (lowRam) 0 else 120),
-        label = "tvQueueBg",
+        label = "tvQRowBg",
     )
 
     Row(
         Modifier
             .fillMaxWidth()
             .graphicsLayer {
+                alpha = if (dim && !focused) 0.62f else 1f
                 scaleX = sc
                 scaleY = sc
             }
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
-            .tvAutoScroll(focused, extraPadDp = 20)
             .clip(RoundedCornerShape(18.dp))
             .background(bg)
             .tvFocusHalo(
                 focused = focused,
                 shape = RoundedCornerShape(18.dp),
                 accent = accent,
-                idleBorder = if (isCurrent) accent.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.1f),
+                idleBorder = if (next) accent.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.1f),
                 borderWidth = 2.dp,
             )
             .tvClickable(onClick = onClick)
-            .padding(8.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Text(
+            "$n",
+            color = if (focused) Color.White else if (next) accent else Color.White.copy(alpha = 0.56f),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.ExtraBold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.width(24.dp),
+        )
         Box(
             Modifier
-                .width(104.dp)
+                .width(108.dp)
                 .aspectRatio(16f / 9f)
                 .clip(RoundedCornerShape(12.dp))
                 .background(Color(0xFF1D192B)),
             contentAlignment = Alignment.Center,
         ) {
-            if (bmp != null) {
-                Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            } else {
-                Icon("movie", null, Modifier.size(24.dp), tint = Color.White.copy(alpha = 0.4f))
-            }
-            if (isCurrent) {
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f)), contentAlignment = Alignment.Center) {
-                    Icon("play_arrow", null, Modifier.size(26.dp), tint = Color.White, fill = true)
-                }
-            }
-            if (v.dur > 0) {
+            if (th != null) Image(th, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else Icon("movie", null, Modifier.size(22.dp), tint = Color.White.copy(alpha = 0.4f))
+            if (q.dur > 0) {
                 Box(
                     Modifier
                         .align(Alignment.BottomEnd)
@@ -1215,7 +1504,7 @@ private fun TvQueueVideoCard(
                         .background(Color.Black.copy(alpha = 0.78f))
                         .padding(horizontal = 5.dp, vertical = 1.dp),
                 ) {
-                    Text(fmt(v.dur), color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text(fmt(q.dur), color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 }
             }
             if (progFrac > 0.01f) {
@@ -1228,28 +1517,37 @@ private fun TvQueueVideoCard(
                 )
             }
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                v.name,
+                q.name,
                 color = Color.White,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
                 lineHeight = 17.sp,
             )
-            Text(
-                buildString {
-                    append("#$index")
-                    if (v.res.isNotBlank()) append(" · ${v.res}")
-                    if (isCurrent) append(" · ${t("Playing")}")
-                },
-                color = if (focused) Color.White.copy(alpha = 0.9f) else if (isCurrent) accent else Color.White.copy(alpha = 0.62f),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                if (next) {
+                    Text(
+                        "NEXT",
+                        color = if (focused) accent else Color.White,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (focused) Color.White else accent)
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+                Text(
+                    fmtSize(q.size),
+                    color = if (focused) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.62f),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -1263,11 +1561,23 @@ private fun <T> TvTwoColGrid(
         items.chunked(2).forEach { pair ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) { content(pair[0]) }
-                if (pair.size > 1) {
-                    Box(Modifier.weight(1f)) { content(pair[1]) }
-                } else {
-                    Spacer(Modifier.weight(1f))
-                }
+                if (pair.size > 1) Box(Modifier.weight(1f)) { content(pair[1]) }
+                else Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> TvThreeColGrid(
+    items: List<T>,
+    content: @Composable (T) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { item -> Box(Modifier.weight(1f)) { content(item) } }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }

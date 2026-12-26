@@ -42,6 +42,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.Cue
@@ -247,8 +249,15 @@ private fun SubText(i: SubItem, h: Float, density: Density, time: LongState) {
  * and lines that would overlap are stacked instead of printed on top of each other.
  */
 @Composable
-internal fun SubLayer(items: List<SubItem>, vSize: VideoSize, time: LongState, modifier: Modifier = Modifier) {
+internal fun SubLayer(
+    items: List<SubItem>,
+    vSize: VideoSize,
+    time: LongState,
+    modifier: Modifier = Modifier,
+    bottomLift: androidx.compose.ui.unit.Dp = 0.dp,
+) {
     val density = LocalDensity.current
+    val liftPx = with(density) { bottomLift.toPx() }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val boxW = constraints.maxWidth.toFloat(); val boxH = constraints.maxHeight.toFloat()
         // the area the picture covers (letterboxed), so positions line up with the video
@@ -274,6 +283,12 @@ internal fun SubLayer(items: List<SubItem>, vSize: VideoSize, time: LongState, m
                     }
                     var x = (fx * ww - it.ax * p.width).toInt()
                     var y = (fy * hh - it.ay * p.height).toInt()
+                    if (!it.fixed && it.move == null && it.bottomUp && liftPx > 0f) {
+                        val boxBottomInScreen = (boxH + hh) / 2f
+                        val gapBelowPic = (boxH - boxBottomInScreen).coerceAtLeast(0f)
+                        val picLift = (liftPx - gapBelowPic).coerceAtLeast(0f)
+                        y -= picLift.toInt()
+                    }
                     if (!it.fixed && it.move == null) {
                         var guard = 0
                         while (guard++ < 12) {
@@ -306,7 +321,13 @@ internal fun SubLayer(items: List<SubItem>, vSize: VideoSize, time: LongState, m
 
 /** A loaded .ass / .ssa file played in sync with the video. */
 @Composable
-internal fun AssFile(script: AssScript, player: Player, vSize: VideoSize, modifier: Modifier = Modifier) {
+internal fun AssFile(
+    script: AssScript,
+    player: Player,
+    vSize: VideoSize,
+    modifier: Modifier = Modifier,
+    bottomLift: androidx.compose.ui.unit.Dp = 0.dp,
+) {
     val time = remember { mutableLongStateOf(0L) }
     var active by remember { mutableStateOf<List<SubItem>>(emptyList()) }
     LaunchedEffect(script, player) {
@@ -318,5 +339,5 @@ internal fun AssFile(script: AssScript, player: Player, vSize: VideoSize, modifi
             if (player.isPlaying) withFrameNanos { } else delay(80)
         }
     }
-    SubLayer(active, vSize, time, modifier)
+    SubLayer(active, vSize, time, modifier, bottomLift = bottomLift)
 }
