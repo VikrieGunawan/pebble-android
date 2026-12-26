@@ -214,6 +214,22 @@ private fun MainFlow(app: PebbleApp, prefs: Prefs, openUri: Uri?, onOpenConsumed
         queue = list
     }
     val isTvRoot = LocalTvMode.current
+    val castReceiver = remember(isTvRoot, ctx) {
+        if (isTvRoot) com.pebble.player.cast.TvCastReceiver(ctx) { payload ->
+            val v = payload.toVideo()
+            play(v, listOf(v))
+        } else null
+    }
+    val castSender = remember(isTvRoot, ctx) {
+        if (!isTvRoot) com.pebble.player.cast.PhoneCastSender(ctx) else null
+    }
+    androidx.compose.runtime.DisposableEffect(castReceiver) {
+        castReceiver?.start()
+        onDispose { castReceiver?.shutdown() }
+    }
+    androidx.compose.runtime.DisposableEffect(castSender) {
+        onDispose { castSender?.shutdown() }
+    }
     fun closePlayer() {
         playing = null
         if (isTvRoot) restoreFocusSeq++
@@ -275,6 +291,7 @@ private fun MainFlow(app: PebbleApp, prefs: Prefs, openUri: Uri?, onOpenConsumed
                 libGridFor = { k -> libGrids.getOrPut(k) { LazyGridState() } },
                 isPlayerOpen = playing != null,
                 restoreFocusSeq = restoreFocusSeq,
+                castReceiver = castReceiver,
             )
         } else run {
         Row(Modifier.fillMaxSize()) {
@@ -316,15 +333,18 @@ private fun MainFlow(app: PebbleApp, prefs: Prefs, openUri: Uri?, onOpenConsumed
             Box(Modifier.padding(pad).fillMaxSize().clipToBounds().pointerInput(Unit) { detectTapGestures { focus.clearFocus() } }) {
                 if (pagerVisible) Box(Modifier.fillMaxSize().graphicsLayer { translationX = -sp.value * size.width }) {
                     // Tabs sit side by side; switching slides the strip and the tabs in between pass by.
+                    val pagerTab = when (val cur = if (tab == 4) lastTab else tab) { 6 -> 4; else -> cur.coerceIn(0, 3) }
                     TabPager(
-                        tab = if (tab == 4) lastTab else tab, count = 4, onTab = { tab = it }, active = tab != 4, fade = prefs.tabAnim == 0 || isLowRam,
+                        tab = pagerTab, count = 5, onTab = { idx -> tab = if (idx == 4) 6 else idx }, active = tab != 4, fade = prefs.tabAnim == 0 || isLowRam,
                         inFolder = tab == 1 && !libFolder.isNullOrBlank(),
                         onFolderUp = {
                             val segs = libFolder?.split('/')?.filter { it.isNotBlank() } ?: emptyList()
                             openFolder(if (segs.size <= 1) null else segs.dropLast(1).joinToString("/") + "/")
                         },
                     ) { t ->
-                        if (!granted) {
+                        if (t == 4 && castSender != null) {
+                            MobileCastScreen(sender = castSender, videos = visible)
+                        } else if (!granted) {
                             PermissionPrompt { ask.launch(needPerm()) }
                         } else if (!scanned) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(56.dp)) }

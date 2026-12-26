@@ -156,8 +156,22 @@ fun resolveLowRam(context: Context, setting: Int): Boolean = when (setting) {
 
 /** Returns responsive minimum adaptive card width sized for 10-foot TV viewing (720p/1080p/4K). */
 fun tvCardMinWidth(prefs: Prefs): Dp = when (prefs.gridSize.coerceIn(0, 2)) {
-    0 -> 190.dp
-    2 -> 276.dp
+    0 -> 180.dp
+    2 -> 296.dp
+    else -> 228.dp
+}
+
+/** Returns responsive horizontal carousel video card width for TV Home swimlanes. */
+fun tvHomeCardWidth(prefs: Prefs): Dp = when (prefs.gridSize.coerceIn(0, 2)) {
+    0 -> 196.dp
+    2 -> 328.dp
+    else -> 252.dp
+}
+
+/** Returns responsive folder tile width for TV Home and Library folder rows. */
+fun tvFolderTileWidth(prefs: Prefs): Dp = when (prefs.gridSize.coerceIn(0, 2)) {
+    0 -> 180.dp
+    2 -> 296.dp
     else -> 228.dp
 }
 

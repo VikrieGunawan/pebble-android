@@ -414,6 +414,7 @@ fun TvLibraryScreen(
                                         TvFolderTile(
                                             name = path.trimEnd('/').substringAfterLast('/'),
                                             count = count,
+                                            width = tvFolderTileWidth(prefs),
                                             modifier = (if (idx == 0) Modifier.focusRequester(firstContentReq) else Modifier)
                                                 .focusProperties { up = topFocusReq },
                                             onMenu = { openFolderMenu(path) },

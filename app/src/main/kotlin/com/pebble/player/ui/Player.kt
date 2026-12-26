@@ -624,6 +624,20 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
     val rightInset = cutPad.calculateRightPadding(LocalLayoutDirection.current)
     val sideInset = maxOf(cutPad.calculateLeftPadding(LocalLayoutDirection.current), cutPad.calculateRightPadding(LocalLayoutDirection.current))
     val playerFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    var tvOkHoldJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var tvOkBoosted by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose { tvOkHoldJob?.cancel() }
+    }
+    LaunchedEffect(show, panel) {
+        if (tvOkBoosted && (show || panel != null)) {
+            tvOkHoldJob?.cancel()
+            tvOkHoldJob = null
+            tvOkBoosted = false
+            boosting = false
+            curPlayer.setPlaybackSpeed(curSpeed)
+        }
+    }
     LaunchedEffect(ready, show, panel, isTv) {
         if (!show && panel == null && ready) {
             if (isTv) delay(40)
@@ -643,6 +657,38 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
                         closeNow()
                     }
                     return@onPreviewKeyEvent true
+                }
+                if (isTv && !show && panel == null && (code == android.view.KeyEvent.KEYCODE_DPAD_CENTER || code == android.view.KeyEvent.KEYCODE_ENTER || code == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+                    when (native.action) {
+                        android.view.KeyEvent.ACTION_DOWN -> {
+                            if (native.repeatCount == 0) {
+                                tvOkBoosted = false
+                                tvOkHoldJob?.cancel()
+                                tvOkHoldJob = scope.launch {
+                                    delay(420L)
+                                    tvOkBoosted = true
+                                    boosting = true
+                                    curPlayer.setPlaybackSpeed(curPrefs.holdSpeed)
+                                    hud = null
+                                }
+                            }
+                            return@onPreviewKeyEvent true
+                        }
+                        android.view.KeyEvent.ACTION_UP -> {
+                            tvOkHoldJob?.cancel()
+                            tvOkHoldJob = null
+                            if (tvOkBoosted) {
+                                tvOkBoosted = false
+                                boosting = false
+                                curPlayer.setPlaybackSpeed(curSpeed)
+                            } else if (!native.isCanceled) {
+                                seekFlash = ""
+                                show = true
+                                tick++
+                            }
+                            return@onPreviewKeyEvent true
+                        }
+                    }
                 }
                 if (native.action != android.view.KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
                 val step = curPrefs.skip * 1000L

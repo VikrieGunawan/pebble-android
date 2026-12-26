@@ -99,6 +99,7 @@ private val TV_NAV_ITEMS
         TvNavItem(1, "video_library", t("Library")),
         TvNavItem(2, "favorite", t("Favorites")),
         TvNavItem(3, "history", t("History")),
+        TvNavItem(6, "devices", t("Cast to TV")),
         TvNavItem(4, "settings", t("Settings")),
     )
 
@@ -132,6 +133,7 @@ fun TvShell(
     libGridFor: @Composable (String) -> LazyGridState,
     isPlayerOpen: Boolean = false,
     restoreFocusSeq: Int = 0,
+    castReceiver: com.pebble.player.cast.TvCastReceiver? = null,
 ) {
     val lowRam = LocalLowRam.current
     val tvP = rememberTvPalette()
@@ -238,6 +240,14 @@ fun TvShell(
             ) { curTab ->
                 when {
                     curTab == 4 -> TvSettingsScreen(prefs, store, all, onRefresh, onClearAll)
+                    curTab == 6 && castReceiver != null -> TvCastScreen(
+                        receiver = castReceiver,
+                        topFocusReq = topFocusReq,
+                        onPlayLast = { payload ->
+                            val v = payload.toVideo()
+                            onPlay(v, listOf(v))
+                        },
+                    )
                     !granted -> TvPermissionPrompt(onAskPerm, topFocusReq = topFocusReq)
                     !scanned -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(Modifier.size(56.dp), color = MaterialTheme.colorScheme.primary, strokeWidth = 5.dp)
@@ -363,6 +373,10 @@ fun TvShell(
             onDpadRightFromNav = {
                 when {
                     tab == 4 -> false
+                    tab == 6 -> {
+                        runCatching { topFocusReq.requestFocus() }
+                        true
+                    }
                     isCurTabEmpty -> {
                         runCatching { emptyAnchorReq.requestFocus() }
                         true
@@ -645,9 +659,26 @@ private fun TvHomeScreen(
     }
     val recent = remember(videos) { videos.sortedByDescending { it.added }.take(16) }
     val favs = remember(videos, prefs.favs) { videos.filter { it.uri.toString() in prefs.favs } }
-    val folders = remember(videos) {
-        videos.groupingBy { it.path }.eachCount().entries.sortedByDescending { it.value }.take(12)
+    val folders = remember(videos, prefs.sort) {
+        val grouped = videos.groupBy { it.path }
+        val entries = grouped.entries.map { (path, list) ->
+            Triple(path, list.size, list)
+        }
+        val sorted = when (prefs.sort) {
+            1 -> entries.sortedWith { a, b ->
+                NaturalOrder.compare(
+                    a.first.trimEnd('/').substringAfterLast('/'),
+                    b.first.trimEnd('/').substringAfterLast('/'),
+                )
+            }
+            2 -> entries.sortedByDescending { e -> e.third.sumOf { it.dur } }
+            3 -> entries.sortedByDescending { e -> e.third.sumOf { it.size } }
+            else -> entries.sortedByDescending { it.second }
+        }
+        sorted.take(12).map { it.first to it.second }
     }
+    val homeCardW = tvHomeCardWidth(prefs)
+    val folderTileW = tvFolderTileWidth(prefs)
 
     var focusedHero by remember { mutableStateOf<Video?>(null) }
     val hero = focusedHero ?: cont.firstOrNull() ?: recent.firstOrNull()
@@ -864,7 +895,7 @@ private fun TvHomeScreen(
                                 v = v,
                                 prog = prefs.progress[v.uri.toString()],
                                 fav = v.uri.toString() in prefs.favs,
-                                width = 276.dp,
+                                width = homeCardW + 22.dp,
                                 onFocus = { focusedHero = v },
                                 onClick = { onPlay(v, cont) },
                                 onMenu = { openMenu(v) },
@@ -881,7 +912,7 @@ private fun TvHomeScreen(
                             v = v,
                             prog = prefs.progress[v.uri.toString()],
                             fav = v.uri.toString() in prefs.favs,
-                            width = 252.dp,
+                            width = homeCardW,
                             onFocus = { focusedHero = v },
                             onClick = { onPlay(v, recent) },
                             onMenu = { openMenu(v) },
@@ -893,12 +924,13 @@ private fun TvHomeScreen(
             if (folders.isNotEmpty()) {
                 item(key = "row_folders") {
                     TvSwimlane(title = t("Folders"), icon = "folder") {
-                        items(folders, key = { "f_${it.key}" }) { entry ->
+                        items(folders, key = { "f_${it.first}" }) { (path, count) ->
                             TvFolderTile(
-                                name = entry.key.trimEnd('/').substringAfterLast('/').ifBlank { t("Videos") },
-                                count = entry.value,
-                                onClick = { onOpenFolder(entry.key.ifBlank { null }) },
-                                onMenu = if (entry.key.isNotBlank()) ({ openFolderMenu(entry.key) }) else null,
+                                name = path.trimEnd('/').substringAfterLast('/').ifBlank { t("Videos") },
+                                count = count,
+                                width = folderTileW,
+                                onClick = { onOpenFolder(path.ifBlank { null }) },
+                                onMenu = if (path.isNotBlank()) ({ openFolderMenu(path) }) else null,
                             )
                         }
                     }
@@ -913,7 +945,7 @@ private fun TvHomeScreen(
                                 v = v,
                                 prog = prefs.progress[v.uri.toString()],
                                 fav = true,
-                                width = 252.dp,
+                                width = homeCardW,
                                 onFocus = { focusedHero = v },
                                 onClick = { onPlay(v, favs) },
                                 onMenu = { openMenu(v) },
@@ -1188,6 +1220,7 @@ internal fun TvVideoCard(
 internal fun TvFolderTile(
     name: String,
     count: Int,
+    width: Dp = 228.dp,
     modifier: Modifier = Modifier,
     onMenu: (() -> Unit)? = null,
     onClick: () -> Unit,
@@ -1213,7 +1246,7 @@ internal fun TvFolderTile(
     )
     Row(
         modifier
-            .width(228.dp)
+            .width(width)
             .graphicsLayer {
                 scaleX = sc
                 scaleY = sc

@@ -850,9 +850,9 @@ private fun TvPlaybackSection(
         icon = "aspect_ratio",
         title = t("Video fit"),
         subtitle = t("How the picture fills the screen."),
-        valueText = fits[prefs.fit.coerceIn(0, 2)],
+        valueText = FITS[prefs.fit.coerceIn(0, FITS.lastIndex)],
         accentIcon = true,
-    ) { onPut(K.fit, (prefs.fit + 1) % 3) }
+    ) { onPut(K.fit, (prefs.fit + 1) % FITS.size) }
 
     TvGroupLabel("headphones", t("Headphones"))
     TvSettingRow(
