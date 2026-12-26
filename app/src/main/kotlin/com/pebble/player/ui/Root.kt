@@ -206,7 +206,18 @@ private fun MainFlow(app: PebbleApp, prefs: Prefs, openUri: Uri?, onOpenConsumed
         val l = all.filter { it.path !in prefs.blacklist }
         when (prefs.sort) { 1 -> l.sortedWith { x, y -> NaturalOrder.compare(x.name, y.name) }; 2 -> l.sortedByDescending { it.dur }; 3 -> l.sortedByDescending { it.size }; else -> l }
     }
-    fun play(v: Video, list: List<Video>) { playing = v; queue = list }
+    val tvVideoFocus = remember { TvVideoFocusRegistry() }
+    var restoreFocusSeq by remember { mutableIntStateOf(0) }
+    fun play(v: Video, list: List<Video>) {
+        tvVideoFocus.lastVideoId = v.id
+        playing = v
+        queue = list
+    }
+    val isTvRoot = LocalTvMode.current
+    fun closePlayer() {
+        playing = null
+        if (isTvRoot) restoreFocusSeq++
+    }
     // Settings is its own layer: opening it slides the whole page (and the navigation) away once, instead of walking through the tabs.
     var lastTab by remember { mutableIntStateOf(0) }
     LaunchedEffect(tab) { if (tab != 4) lastTab = tab }
@@ -214,7 +225,6 @@ private fun MainFlow(app: PebbleApp, prefs: Prefs, openUri: Uri?, onOpenConsumed
     LaunchedEffect(tab == 4) { sp.animateTo(if (tab == 4) 1f else 0f, tween(380, easing = FastOutSlowInEasing)) }
     val pagerVisible by remember { derivedStateOf { sp.value < 1f } }
     val settingsVisible by remember { derivedStateOf { sp.value > 0f } }
-    val isTvRoot = LocalTvMode.current
     BackHandler(!isTvRoot && tab == 4) { tab = lastTab }
     var askExit by remember { mutableStateOf(false) }
     BackHandler(tab == 0 && playing == null) { askExit = true }
@@ -236,7 +246,11 @@ private fun MainFlow(app: PebbleApp, prefs: Prefs, openUri: Uri?, onOpenConsumed
                 it.isAppearanceLightNavigationBars = !dark
             }
         }
-        CompositionLocalProvider(LocalVideoMenu provides { v: Video -> menuFor = v }, LocalFolderMenu provides { p: String -> folderMenu = p }) {
+        CompositionLocalProvider(
+            LocalVideoMenu provides { v: Video -> menuFor = v },
+            LocalFolderMenu provides { p: String -> folderMenu = p },
+            LocalTvVideoFocus provides tvVideoFocus,
+        ) {
         if (isTv) {
             TvShell(
                 prefs = prefs,
@@ -259,6 +273,8 @@ private fun MainFlow(app: PebbleApp, prefs: Prefs, openUri: Uri?, onOpenConsumed
                 favGrid = favGrid,
                 histGrid = histGrid,
                 libGridFor = { k -> libGrids.getOrPut(k) { LazyGridState() } },
+                isPlayerOpen = playing != null,
+                restoreFocusSeq = restoreFocusSeq,
             )
         } else run {
         Row(Modifier.fillMaxSize()) {
@@ -352,8 +368,8 @@ private fun MainFlow(app: PebbleApp, prefs: Prefs, openUri: Uri?, onOpenConsumed
             else VideoMenuSheet(v, prefs, app.store, onPlay = { play(v, visible) }, onRescan = { rescan++ }, onDismiss = { menuFor = null })
         }
         playing?.let { v ->
-            PredictiveBack(true, { playing = null }) {
-                PlayerScreen(v, queue, prefs, app.store, { playing = null }, { playing = it })
+            PredictiveBack(true, { closePlayer() }) {
+                PlayerScreen(v, queue, prefs, app.store, { closePlayer() }, { playing = it })
             }
         }
     }

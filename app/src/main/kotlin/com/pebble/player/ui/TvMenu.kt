@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import android.view.KeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
@@ -23,7 +24,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,8 +52,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -65,8 +70,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -120,6 +127,30 @@ fun TvVideoMenuDialog(
     var afterWrite by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     val playFocus = remember { FocusRequester() }
+    val shareFocus = remember { FocusRequester() }
+    val rightScroll = rememberScrollState()
+    val rightReqs = remember { List(12) { FocusRequester() } }
+    var lastRightIdx by remember { mutableIntStateOf(0) }
+    var lockRightScroll by remember { mutableStateOf(false) }
+    var rightItemCount by remember { mutableIntStateOf(1) }
+    val density = LocalDensity.current
+    val rightSpec = remember(density) {
+        EdgeMarginBringIntoViewSpec(
+            marginPx = with(density) { 20.dp.toPx() },
+            lockScroll = { lockRightScroll },
+        )
+    }
+    LaunchedEffect(lockRightScroll) {
+        if (lockRightScroll) {
+            delay(180)
+            lockRightScroll = false
+        }
+    }
+    fun focusRightPane() {
+        val targetIdx = if (rightScroll.value == 0) 0 else lastRightIdx.coerceIn(0, (rightItemCount - 1).coerceAtLeast(0))
+        if (rightScroll.value > 0) lockRightScroll = true
+        runCatching { rightReqs[targetIdx].requestFocus() }
+    }
     LaunchedEffect(Unit) {
         delay(80)
         runCatching { playFocus.requestFocus() }
@@ -232,6 +263,7 @@ fun TvVideoMenuDialog(
                     Modifier
                         .weight(0.46f)
                         .fillMaxHeight()
+                        .focusGroup()
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
@@ -304,8 +336,19 @@ fun TvVideoMenuDialog(
                         text = t("Play"),
                         icon = "play_arrow",
                         primary = true,
-                        modifier = Modifier.fillMaxWidth().focusRequester(playFocus),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(playFocus)
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                                    ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                                ) {
+                                    focusRightPane()
+                                    true
+                                } else false
+                            },
                         height = 48.dp,
+                        autoScroll = false,
                     ) {
                         onDismiss()
                         onPlay()
@@ -316,12 +359,24 @@ fun TvVideoMenuDialog(
                             icon = if (fav) "heart_broken" else "favorite",
                             modifier = Modifier.weight(1f),
                             height = 44.dp,
+                            autoScroll = false,
                         ) { scope.launch { store.toggleFav(v.uri.toString()) } }
                         TvActionPill(
                             text = t("Share"),
                             icon = "share",
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusRequester(shareFocus)
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                                        ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                                    ) {
+                                        focusRightPane()
+                                        true
+                                    } else false
+                                },
                             height = 44.dp,
+                            autoScroll = false,
                         ) {
                             val i = Intent(Intent.ACTION_SEND).apply {
                                 type = "video/*"
@@ -364,49 +419,91 @@ fun TvVideoMenuDialog(
                         TvDialogCloseBtn(onDismiss)
                     }
 
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        TvMenuRow("info", t("Details"), accentIcon = true) { details = true }
-                        TvMenuRow("edit", t("Rename")) {
-                            newName = v.name
-                            renaming = true
-                        }
-                        TvMenuRow("image", t("Cover image")) {
-                            coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        }
-                        if (hasCover) {
-                            TvMenuRow("delete", t("Remove cover image")) {
-                                coverFile.delete()
-                                ThumbCache.invalidate(v.id)
+                    CompositionLocalProvider(LocalBringIntoViewSpec provides rightSpec) {
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .focusGroup()
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                                        when (ev.nativeKeyEvent.keyCode) {
+                                            KeyEvent.KEYCODE_DPAD_UP,
+                                            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                                lockRightScroll = false
+                                                false
+                                            }
+                                            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                                runCatching { playFocus.requestFocus() }
+                                                true
+                                            }
+                                            else -> false
+                                        }
+                                    } else false
+                                }
+                                .verticalScroll(rightScroll)
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            var rIdx = 0
+                            @Composable
+                            fun menuEntry(
+                                icon: String,
+                                label: String,
+                                accentIcon: Boolean = false,
+                                danger: Boolean = false,
+                                onClick: () -> Unit,
+                            ) {
+                                val myIdx = rIdx++
+                                TvMenuRow(
+                                    icon = icon,
+                                    label = label,
+                                    accentIcon = accentIcon,
+                                    danger = danger,
+                                    modifier = Modifier.focusRequester(rightReqs[myIdx.coerceAtMost(rightReqs.lastIndex)]),
+                                    autoScroll = false,
+                                    onFocused = { lastRightIdx = myIdx },
+                                    onClick = onClick,
+                                )
                             }
-                        }
-                        TvMenuRow("content_copy", t("Copy to folder…")) {
-                            copyMode = true
-                            destPicker.launch(null)
-                        }
-                        TvMenuRow("drive_file_move", t("Move to folder…")) {
-                            copyMode = false
-                            destPicker.launch(null)
-                        }
-                        if (v.path.isNotEmpty()) {
-                            TvMenuRow("visibility_off", t("Hide this folder")) {
-                                scope.launch { store.toggleBlacklist(v.path) }
-                                onDismiss()
+                            menuEntry("info", t("Details"), accentIcon = true) { details = true }
+                            menuEntry("edit", t("Rename")) {
+                                newName = v.name
+                                renaming = true
                             }
-                        }
-                        if (inHistory) {
-                            TvMenuRow("history", t("Remove from history")) {
-                                scope.launch { store.removeProgress(v.uri.toString()) }
-                                onDismiss()
+                            menuEntry("image", t("Cover image")) {
+                                coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                             }
-                        }
-                        Spacer(Modifier.height(2.dp))
-                        TvMenuRow("delete", t("Delete from device"), danger = true) {
-                            confirmDel = true
+                            if (hasCover) {
+                                menuEntry("delete", t("Remove cover image")) {
+                                    coverFile.delete()
+                                    ThumbCache.invalidate(v.id)
+                                }
+                            }
+                            menuEntry("content_copy", t("Copy to folder…")) {
+                                copyMode = true
+                                destPicker.launch(null)
+                            }
+                            menuEntry("drive_file_move", t("Move to folder…")) {
+                                copyMode = false
+                                destPicker.launch(null)
+                            }
+                            if (v.path.isNotEmpty()) {
+                                menuEntry("visibility_off", t("Hide this folder")) {
+                                    scope.launch { store.toggleBlacklist(v.path) }
+                                    onDismiss()
+                                }
+                            }
+                            if (inHistory) {
+                                menuEntry("history", t("Remove from history")) {
+                                    scope.launch { store.removeProgress(v.uri.toString()) }
+                                    onDismiss()
+                                }
+                            }
+                            Spacer(Modifier.height(2.dp))
+                            menuEntry("delete", t("Delete from device"), danger = true) {
+                                confirmDel = true
+                            }
+                            rightItemCount = rIdx
                         }
                     }
                 }
@@ -522,6 +619,11 @@ fun TvFolderMenuDialog(
     }
     val name = path.trimEnd('/').substringAfterLast('/').ifBlank { t("Videos") }
     var details by remember { mutableStateOf(false) }
+    val playAllFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(80)
+        runCatching { playAllFocus.requestFocus() }
+    }
 
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
         Box(
@@ -562,22 +664,29 @@ fun TvFolderMenuDialog(
                     TvDialogCloseBtn(onDismiss)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TvActionPill(t("Play all"), "play_arrow", primary = true, modifier = Modifier.weight(1f), height = 46.dp) {
+                    TvActionPill(
+                        t("Play all"),
+                        "play_arrow",
+                        primary = true,
+                        modifier = Modifier.weight(1f).focusRequester(playAllFocus),
+                        height = 46.dp,
+                        autoScroll = false,
+                    ) {
                         onDismiss()
                         vids.firstOrNull()?.let { onPlay(it, vids) }
                     }
-                    TvActionPill(t("Shuffle"), "shuffle", modifier = Modifier.weight(1f), height = 46.dp) {
+                    TvActionPill(t("Shuffle"), "shuffle", modifier = Modifier.weight(1f), height = 46.dp, autoScroll = false) {
                         val l = vids.shuffled()
                         onDismiss()
                         l.firstOrNull()?.let { onPlay(it, l) }
                     }
-                    TvActionPill(t("Open"), "folder_open", modifier = Modifier.weight(1f), height = 46.dp) {
+                    TvActionPill(t("Open"), "folder_open", modifier = Modifier.weight(1f), height = 46.dp, autoScroll = false) {
                         onDismiss()
                         onOpen()
                     }
                 }
-                TvMenuRow("info", t("Details"), accentIcon = true) { details = true }
-                TvMenuRow("visibility_off", t("Hide this folder")) {
+                TvMenuRow("info", t("Details"), accentIcon = true, autoScroll = false) { details = true }
+                TvMenuRow("visibility_off", t("Hide this folder"), autoScroll = false) {
                     scope.launch {
                         vids.map { it.path }.distinct().filter { it !in prefs.blacklist }.forEach { store.toggleBlacklist(it) }
                     }
@@ -616,6 +725,29 @@ fun TvVideoDetailsDialog(v: Video, prefs: Prefs, onClose: () -> Unit) {
         val r = loadVideoInfo(ctx, v)
         delay((260 - (System.currentTimeMillis() - t0)).coerceAtLeast(0))
         value = r
+    }
+    val copyFocus = remember { FocusRequester() }
+    val infoScroll = rememberScrollState()
+    val firstInfoReq = remember { FocusRequester() }
+    var lastInfoReq by remember { mutableStateOf<FocusRequester?>(null) }
+    var lockInfoScroll by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val infoSpec = remember(density) {
+        EdgeMarginBringIntoViewSpec(
+            marginPx = with(density) { 20.dp.toPx() },
+            lockScroll = { lockInfoScroll },
+        )
+    }
+    LaunchedEffect(lockInfoScroll) {
+        if (lockInfoScroll) {
+            delay(180)
+            lockInfoScroll = false
+        }
+    }
+    fun focusInfoRight() {
+        val target = if (infoScroll.value == 0) firstInfoReq else (lastInfoReq ?: firstInfoReq)
+        if (infoScroll.value > 0) lockInfoScroll = true
+        runCatching { target.requestFocus() }
     }
 
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
@@ -688,7 +820,24 @@ fun TvVideoDetailsDialog(v: Video, prefs: Prefs, onClose: () -> Unit) {
                     }
 
                     Spacer(Modifier.height(2.dp))
-                    TvActionPill(t("Copy location"), "content_copy", primary = true, modifier = Modifier.fillMaxWidth(), height = 46.dp) {
+                    TvActionPill(
+                        t("Copy location"),
+                        "content_copy",
+                        primary = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(copyFocus)
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                                    ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                                ) {
+                                    focusInfoRight()
+                                    true
+                                } else false
+                            },
+                        height = 46.dp,
+                        autoScroll = false,
+                    ) {
                         (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                             .setPrimaryClip(ClipData.newPlainText("Pebble", place))
                         pebbleToast(ctx, t("Copied"))
@@ -732,36 +881,65 @@ fun TvVideoDetailsDialog(v: Video, prefs: Prefs, onClose: () -> Unit) {
                             CircularProgressIndicator(Modifier.size(44.dp), color = accent, strokeWidth = 4.dp)
                         }
                     } else {
-                        Column(
-                            Modifier
-                                .weight(1f)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        CompositionLocalProvider(
+                            LocalBringIntoViewSpec provides infoSpec,
+                            LocalTvPaneTracker provides { r -> lastInfoReq = r },
                         ) {
-                            loadedInfo.resolution?.let { TvDetailInfoRow("hd", t("Resolution"), it) }
-                            loadedInfo.video?.let { TvDetailInfoRow("smart_display", t("Video"), it) }
-                            TvDetailInfoRow(
-                                "music_note",
-                                t("Audio"),
-                                if (loadedInfo.audio.isEmpty()) t("No audio track") else loadedInfo.audio.joinToString("\n"),
-                            )
-                            TvDetailInfoRow(
-                                "closed_caption",
-                                t("Subtitles in the file"),
-                                if (loadedInfo.subs.isEmpty()) t("None built in") else loadedInfo.subs.joinToString("\n"),
-                            )
-                            loadedInfo.container?.let { TvDetailInfoRow("movie", t("Container"), it) }
-                            loadedInfo.storage?.let { TvDetailInfoRow("hard_drive", t("Storage"), it) }
-                            TvDetailInfoRow("folder", t("Location"), place)
-                            TvDetailInfoRow("calendar_month", t("Added"), added)
-                            loadedInfo.modified?.let { TvDetailInfoRow("edit", t("Modified"), it) }
-                            TvDetailInfoRow("favorite", t("Favorite"), if (fav) t("Yes, pinned in Favorites") else t("No"))
-                            TvDetailInfoRow(
-                                "history",
-                                t("Watched"),
-                                if (prog == null || prog.dur <= 0) t("Not started")
-                                else t("{0} of {1} · {2}%", fmt(prog.pos), fmt(prog.dur), (prog.pos * 100 / prog.dur).coerceIn(0, 100)),
-                            )
+                            Column(
+                                Modifier
+                                    .weight(1f)
+                                    .focusGroup()
+                                    .onPreviewKeyEvent { ev ->
+                                        if (ev.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                                            when (ev.nativeKeyEvent.keyCode) {
+                                                KeyEvent.KEYCODE_DPAD_UP,
+                                                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                                    lockInfoScroll = false
+                                                    false
+                                                }
+                                                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                                    runCatching { copyFocus.requestFocus() }
+                                                    true
+                                                }
+                                                else -> false
+                                            }
+                                        } else false
+                                    }
+                                    .verticalScroll(infoScroll)
+                                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                val firstMod = Modifier.focusRequester(firstInfoReq)
+                                var markedFirst = false
+                                fun nextMod(): Modifier = if (!markedFirst) { markedFirst = true; firstMod } else Modifier
+                                loadedInfo.resolution?.let { TvDetailInfoRow("hd", t("Resolution"), it, nextMod()) }
+                                loadedInfo.video?.let { TvDetailInfoRow("smart_display", t("Video"), it, nextMod()) }
+                                TvDetailInfoRow(
+                                    "music_note",
+                                    t("Audio"),
+                                    if (loadedInfo.audio.isEmpty()) t("No audio track") else loadedInfo.audio.joinToString("\n"),
+                                    nextMod(),
+                                )
+                                TvDetailInfoRow(
+                                    "closed_caption",
+                                    t("Subtitles in the file"),
+                                    if (loadedInfo.subs.isEmpty()) t("None built in") else loadedInfo.subs.joinToString("\n"),
+                                    nextMod(),
+                                )
+                                loadedInfo.container?.let { TvDetailInfoRow("movie", t("Container"), it, nextMod()) }
+                                loadedInfo.storage?.let { TvDetailInfoRow("hard_drive", t("Storage"), it, nextMod()) }
+                                TvDetailInfoRow("folder", t("Location"), place, nextMod())
+                                TvDetailInfoRow("calendar_month", t("Added"), added, nextMod())
+                                loadedInfo.modified?.let { TvDetailInfoRow("edit", t("Modified"), it, nextMod()) }
+                                TvDetailInfoRow("favorite", t("Favorite"), if (fav) t("Yes, pinned in Favorites") else t("No"), nextMod())
+                                TvDetailInfoRow(
+                                    "history",
+                                    t("Watched"),
+                                    if (prog == null || prog.dur <= 0) t("Not started")
+                                    else t("{0} of {1} · {2}%", fmt(prog.pos), fmt(prog.dur), (prog.pos * 100 / prog.dur).coerceIn(0, 100)),
+                                    nextMod(),
+                                )
+                            }
                         }
                     }
                 }
@@ -842,6 +1020,9 @@ private fun TvMenuRow(
     label: String,
     accentIcon: Boolean = false,
     danger: Boolean = false,
+    modifier: Modifier = Modifier,
+    autoScroll: Boolean = true,
+    onFocused: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val tvP = rememberTvPalette()
@@ -873,14 +1054,18 @@ private fun TvMenuRow(
     }
 
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .graphicsLayer {
                 scaleX = sc
                 scaleY = sc
             }
-            .onFocusChanged { focused = it.isFocused || it.hasFocus }
-            .tvAutoScroll(focused, extraPadDp = 22)
+            .onFocusChanged {
+                val now = it.isFocused || it.hasFocus
+                focused = now
+                if (now) onFocused?.invoke()
+            }
+            .let { m -> if (autoScroll) m.tvAutoScroll(focused, extraPadDp = 16) else m }
             .clip(RoundedCornerShape(18.dp))
             .background(bg)
             .tvFocusHalo(
@@ -943,7 +1128,6 @@ private fun TvDetailStat(icon: String, value: String, label: String, modifier: M
     Column(
         modifier
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
-            .tvAutoScroll(focused, extraPadDp = 18)
             .clip(RoundedCornerShape(18.dp))
             .background(if (focused) accent.copy(alpha = if (tvP.isLight) 0.14f else 0.24f) else tvP.card)
             .tvFocusHalo(
@@ -978,17 +1162,23 @@ private fun TvDetailStat(icon: String, value: String, label: String, modifier: M
     }
 }
 
-/** D-pad focusable read-only metadata row (no action button) with smooth auto-scroll on focus. */
+/** D-pad focusable read-only metadata row (no action button) with clean scroll-tracked focus. */
 @Composable
-private fun TvDetailInfoRow(icon: String, label: String, value: String) {
+private fun TvDetailInfoRow(icon: String, label: String, value: String, modifier: Modifier = Modifier) {
     val tvP = rememberTvPalette()
     val accent = MaterialTheme.colorScheme.primary
+    val tracker = LocalTvPaneTracker.current
+    val req = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
-            .onFocusChanged { focused = it.isFocused || it.hasFocus }
-            .tvAutoScroll(focused, extraPadDp = 24)
+            .focusRequester(req)
+            .onFocusChanged {
+                val now = it.isFocused || it.hasFocus
+                focused = now
+                if (now) tracker?.invoke(req)
+            }
             .clip(RoundedCornerShape(18.dp))
             .background(if (focused) accent.copy(alpha = if (tvP.isLight) 0.12f else 0.20f) else tvP.card)
             .tvFocusHalo(

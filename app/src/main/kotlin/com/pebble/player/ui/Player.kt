@@ -492,7 +492,12 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
     // the controls appear only after the video has loaded: buffering comes first
     var show by remember { mutableStateOf(false) }
     var firstShown by remember { mutableStateOf(false) }
-    LaunchedEffect(ready) { if (ready && !firstShown) { firstShown = true; show = true } }
+    LaunchedEffect(ready, isTv) {
+        if (ready && !firstShown) {
+            firstShown = true
+            if (!isTv) show = true
+        }
+    }
     var scrub by remember { mutableStateOf<Float?>(null) }
     // Frame-accurate progress (read only in layout/draw, so no recomposition per frame)
     val frac = remember { mutableFloatStateOf(0f) }
@@ -511,8 +516,15 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
             show = false
         }
     }
+    var closedOnce by remember(video.id) { mutableStateOf(false) }
+    fun closeNow() {
+        if (!closedOnce) {
+            closedOnce = true
+            onClose()
+        }
+    }
     BackHandler(!isTv && panel != null) { panel = null }
-    BackHandler(isTv && panel == null) { onClose() }
+    BackHandler(isTv && panel == null) { closeNow() }
 
     var hud by remember { mutableStateOf<Pair<String, Float>?>(null) }
     var hudTick by remember { mutableIntStateOf(0) }
@@ -624,8 +636,15 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
             .focusRequester(playerFocus)
             .focusable()
             .onPreviewKeyEvent { ev ->
-                if (ev.nativeKeyEvent.action != android.view.KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
-                val code = ev.nativeKeyEvent.keyCode
+                val native = ev.nativeKeyEvent
+                val code = native.keyCode
+                if (code == android.view.KeyEvent.KEYCODE_BACK && isTv && panel == null) {
+                    if (native.action == android.view.KeyEvent.ACTION_UP && !native.isCanceled) {
+                        closeNow()
+                    }
+                    return@onPreviewKeyEvent true
+                }
+                if (native.action != android.view.KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
                 val step = curPrefs.skip * 1000L
                 val total = if (player.duration > 0) player.duration else Long.MAX_VALUE
                 fun seekDelta(deltaMs: Long, flashPrefix: String) {
@@ -637,8 +656,8 @@ fun PlayerScreen(video: Video, queue: List<Video>, prefs: Prefs, store: Store, o
                     seekN++
                 }
                 when (code) {
-                    android.view.KeyEvent.KEYCODE_ESCAPE -> if (isTv && panel == null && ev.nativeKeyEvent.repeatCount == 0) {
-                        onClose()
+                    android.view.KeyEvent.KEYCODE_ESCAPE -> if (isTv && panel == null && native.repeatCount == 0) {
+                        closeNow()
                         true
                     } else false
                     android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {

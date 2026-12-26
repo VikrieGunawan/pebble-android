@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -92,12 +94,19 @@ private val TV_UPS = listOf(5, 10, 15, 30)
 private val TV_HOLDS = listOf(1.5f, 2f, 2.5f, 3f)
 
 /**
- * Ensures any focused TV Settings item scrolls smoothly into view with generous vertical margin
- * so rows and About cards never get clipped or squeezed against the top/bottom viewport edge.
+ * Registers the focused TV Settings item with the parent right-pane focus tracker
+ * so returning from the left category menu restores this exact item without scroll jumping.
+ * Scrolling into view is handled in a single jitter-free pass by EdgeMarginBringIntoViewSpec.
  */
 @Composable
-private fun Modifier.tvAutoScrollOnFocus(focused: Boolean, extraPadDp: Int = 28): Modifier =
-    this.tvAutoScroll(focused, extraPadDp)
+private fun Modifier.tvAutoScrollOnFocus(focused: Boolean, @Suppress("UNUSED_PARAMETER") extraPadDp: Int = 28): Modifier {
+    val tracker = LocalTvPaneTracker.current
+    val req = remember { FocusRequester() }
+    LaunchedEffect(focused, tracker) {
+        if (focused) tracker?.invoke(req)
+    }
+    return this.focusRequester(req)
+}
 
 /**
  * Dedicated Android TV / Google TV settings pane.
@@ -149,14 +158,21 @@ fun TvSettingsPane(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(scrollState)
-            .padding(top = 6.dp, bottom = 44.dp, end = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    val density = LocalDensity.current
+    val paneSpec = remember(density) {
+        EdgeMarginBringIntoViewSpec(marginPx = with(density) { 26.dp.toPx() })
+    }
+    CompositionLocalProvider(
+        LocalBringIntoViewSpec provides (LocalBringIntoViewSpec.current.takeIf { it is EdgeMarginBringIntoViewSpec } ?: paneSpec),
     ) {
-        when (categoryId) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .padding(top = 6.dp, bottom = 44.dp, end = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when (categoryId) {
             "appearance" -> TvAppearanceSection(
                 prefs = prefs,
                 ctx = ctx,
@@ -217,6 +233,7 @@ fun TvSettingsPane(
                 },
             )
         }
+    }
     }
 
     if (langOpen) {

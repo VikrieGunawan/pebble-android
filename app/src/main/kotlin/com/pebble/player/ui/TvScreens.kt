@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,13 +42,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import android.view.KeyEvent
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -309,22 +314,24 @@ fun TvLibraryScreen(
     val (kids, direct) = remember(videos, folder) { tvTreeAt(videos, folder) }
     val curTitle = folder?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { t("Library") } ?: t("Library")
 
-    // Keep D-pad focus firmly inside Library when opening or leaving a folder (never bounce back to Sidebar).
+    // Anchor focus onto the persistent top "All" chip BEFORE switching folders so removing the
+    // old folder tile never drops fallback focus into the Sidebar at Frame 0.
     val backReq = remember { FocusRequester() }
-    val firstContentReq = remember { FocusRequester() }
-    var prevFolder by remember { mutableStateOf(folder) }
+    var folderChangeSeq by remember { mutableIntStateOf(0) }
+    fun openFolderSafely(path: String?) {
+        runCatching { topFocusReq.requestFocus() }
+        folderChangeSeq++
+        onFolder(path)
+    }
+    var lastSeenFolder by remember { mutableStateOf(folder) }
     LaunchedEffect(folder) {
-        if (folder != prevFolder) {
-            prevFolder = folder
-            delay(60)
-            val target = if (kids.isNotEmpty() || direct.isNotEmpty()) firstContentReq else if (!folder.isNullOrBlank()) backReq else topFocusReq
-            if (runCatching { target.requestFocus() }.isFailure) {
-                runCatching { topFocusReq.requestFocus() }
-            }
+        if (folder != lastSeenFolder) {
+            lastSeenFolder = folder
+            folderChangeSeq++
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().focusGroup()) {
         TvScreenHeader(
             icon = "video_library",
             title = curTitle,
@@ -339,7 +346,7 @@ fun TvLibraryScreen(
                     autoScroll = false,
                 ) {
                     val segs = tvSegsOf(folder)
-                    onFolder(if (segs.size <= 1) null else segs.dropLast(1).joinToString("/") + "/")
+                    openFolderSafely(if (segs.size <= 1) null else segs.dropLast(1).joinToString("/") + "/")
                 }
             }
         }
@@ -353,7 +360,7 @@ fun TvLibraryScreen(
                     selected = folder.isNullOrBlank(),
                     icon = "folder",
                     modifier = Modifier.focusRequester(topFocusReq),
-                ) { onFolder(null) }
+                ) { openFolderSafely(null) }
             }
             items(sorts.indices.toList()) { i ->
                 TvChip(sorts[i], prefs.sort == i, icon = if (i == 0) "sort" else null) {
@@ -362,44 +369,61 @@ fun TvLibraryScreen(
             }
         }
         Spacer(Modifier.height(6.dp))
-        if (kids.isEmpty() && direct.isEmpty()) {
-            TvEmptyState("video_library", t("No videos here"), t("Check Settings → Library for hidden folders."))
-        } else {
-            LazyVerticalGrid(
-                state = gridFor(folder ?: ""),
-                columns = GridCells.Adaptive(tvCardMinWidth(prefs)),
-                contentPadding = PaddingValues(horizontal = 36.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
-                verticalArrangement = Arrangement.spacedBy(22.dp),
-                modifier = Modifier.weight(1f),
-            ) {
-                if (kids.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            items(kids.size, key = { kids[it].first }) { idx ->
-                                val (path, count) = kids[idx]
-                                Box(if (idx == 0) Modifier.focusRequester(firstContentReq) else Modifier) {
+        key(folder ?: "") {
+            val firstContentReq = remember { FocusRequester() }
+            LaunchedEffect(folderChangeSeq) {
+                if (folderChangeSeq > 0) {
+                    val hasContent = kids.isNotEmpty() || direct.isNotEmpty()
+                    val target = when {
+                        hasContent -> firstContentReq
+                        !folder.isNullOrBlank() -> backReq
+                        else -> topFocusReq
+                    }
+                    repeat(8) {
+                        withFrameNanos { }
+                        if (runCatching { target.requestFocus() }.isSuccess) return@LaunchedEffect
+                        delay(18)
+                    }
+                    runCatching { topFocusReq.requestFocus() }
+                }
+            }
+            if (kids.isEmpty() && direct.isEmpty()) {
+                TvEmptyState("video_library", t("No videos here"), t("Check Settings → Library for hidden folders."))
+            } else {
+                LazyVerticalGrid(
+                    state = gridFor(folder ?: ""),
+                    columns = GridCells.Adaptive(tvCardMinWidth(prefs)),
+                    contentPadding = PaddingValues(horizontal = 36.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(22.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    if (kids.isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
+                                items(kids.size, key = { kids[it].first }) { idx ->
+                                    val (path, count) = kids[idx]
                                     TvFolderTile(
                                         name = path.trimEnd('/').substringAfterLast('/'),
                                         count = count,
+                                        modifier = if (idx == 0) Modifier.focusRequester(firstContentReq) else Modifier,
                                         onMenu = { openFolderMenu(path) },
-                                        onClick = { onFolder(path) },
+                                        onClick = { openFolderSafely(path) },
                                     )
                                 }
                             }
                         }
                     }
-                }
-                items(direct.size, key = { direct[it].id }) { idx ->
-                    val v = direct[idx]
-                    Box(if (kids.isEmpty() && idx == 0) Modifier.focusRequester(firstContentReq) else Modifier) {
+                    items(direct.size, key = { direct[it].id }) { idx ->
+                        val v = direct[idx]
                         TvVideoCard(
                             v = v,
                             prog = prefs.progress[v.uri.toString()],
                             fav = v.uri.toString() in prefs.favs,
+                            modifier = if (kids.isEmpty() && idx == 0) Modifier.focusRequester(firstContentReq) else Modifier,
                             onClick = { onPlay(v, direct) },
                             onMenu = { openMenu(v) },
                         )
@@ -433,7 +457,6 @@ fun TvFavoritesScreen(
                 TvActionPill(
                     text = t("Shuffle"),
                     icon = "shuffle",
-                    modifier = Modifier.focusRequester(topFocusReq),
                     height = 42.dp,
                     autoScroll = false,
                 ) {
@@ -468,11 +491,13 @@ fun TvFavoritesScreen(
                 verticalArrangement = Arrangement.spacedBy(22.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                items(favs, key = { it.id }) { v ->
+                items(favs.size, key = { favs[it].id }) { idx ->
+                    val v = favs[idx]
                     TvVideoCard(
                         v = v,
                         prog = prefs.progress[v.uri.toString()],
                         fav = true,
+                        modifier = if (idx == 0) Modifier.focusRequester(topFocusReq) else Modifier,
                         onClick = { onPlay(v, favs) },
                         onMenu = { openMenu(v) },
                     )
@@ -513,7 +538,6 @@ fun TvHistoryScreen(
                 TvActionPill(
                     text = t("Clear history"),
                     icon = "delete_sweep",
-                    modifier = Modifier.focusRequester(topFocusReq),
                     height = 42.dp,
                     autoScroll = false,
                 ) { confirm = true }
@@ -530,11 +554,13 @@ fun TvHistoryScreen(
                 verticalArrangement = Arrangement.spacedBy(22.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                items(list, key = { it.id }) { v ->
+                items(list.size, key = { list[it].id }) { idx ->
+                    val v = list[idx]
                     TvVideoCard(
                         v = v,
                         prog = prefs.progress[v.uri.toString()],
                         fav = v.uri.toString() in prefs.favs,
+                        modifier = if (idx == 0) Modifier.focusRequester(topFocusReq) else Modifier,
                         onClick = { onPlay(v, list) },
                         onMenu = { openMenu(v) },
                     )
@@ -587,7 +613,23 @@ fun TvSettingsScreen(
     var redirectingCat by remember { mutableStateOf(false) }
     val detailScroll = rememberScrollState()
     val firstDetailReq = remember { FocusRequester() }
+    var lastDetailReq by remember(selectedId) { mutableStateOf<FocusRequester?>(null) }
+    var lockDetailScroll by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val detailSpec = remember(density) {
+        EdgeMarginBringIntoViewSpec(
+            marginPx = with(density) { 26.dp.toPx() },
+            lockScroll = { lockDetailScroll },
+        )
+    }
+    LaunchedEffect(lockDetailScroll) {
+        if (lockDetailScroll) {
+            delay(180)
+            lockDetailScroll = false
+        }
+    }
     LaunchedEffect(selectedId) {
+        lockDetailScroll = false
         detailScroll.scrollTo(0)
     }
 
@@ -623,11 +665,18 @@ fun TvSettingsScreen(
                             true
                         }
                         KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                            // If right detail pane hasn't scrolled, focus its top item; otherwise let focus land in visible middle.
+                            // If right detail pane hasn't scrolled, focus its top item; otherwise restore the exact
+                            // remembered item with scroll locked so bouncing Left <-> Right never jumps up or down.
                             if (detailScroll.value == 0) {
                                 runCatching { firstDetailReq.requestFocus() }
-                                true
-                            } else false
+                            } else {
+                                lockDetailScroll = true
+                                val target = lastDetailReq ?: firstDetailReq
+                                if (runCatching { target.requestFocus() }.isFailure) {
+                                    runCatching { firstDetailReq.requestFocus() }
+                                }
+                            }
+                            true
                         }
                         else -> false
                     }
@@ -764,7 +813,17 @@ fun TvSettingsScreen(
             }
             AnimatedContent(
                 targetState = selectedId,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .onPreviewKeyEvent { ev ->
+                        if (ev.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                            (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_UP ||
+                                ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN)
+                        ) {
+                            lockDetailScroll = false
+                        }
+                        false
+                    },
                 transitionSpec = {
                     if (lowRam) {
                         fadeIn(tween(80)) togetherWith fadeOut(tween(50))
@@ -776,16 +835,21 @@ fun TvSettingsScreen(
                 },
                 label = "tvSetPane",
             ) { id ->
-                TvSettingsPane(
-                    categoryId = id,
-                    prefs = prefs,
-                    store = store,
-                    all = all,
-                    scrollState = detailScroll,
-                    firstFocusReq = firstDetailReq,
-                    onRescan = onRescan,
-                    onClearAll = onClearAll,
-                )
+                CompositionLocalProvider(
+                    LocalBringIntoViewSpec provides detailSpec,
+                    LocalTvPaneTracker provides { r -> lastDetailReq = r },
+                ) {
+                    TvSettingsPane(
+                        categoryId = id,
+                        prefs = prefs,
+                        store = store,
+                        all = all,
+                        scrollState = detailScroll,
+                        firstFocusReq = firstDetailReq,
+                        onRescan = onRescan,
+                        onClearAll = onClearAll,
+                    )
+                }
             }
         }
     }

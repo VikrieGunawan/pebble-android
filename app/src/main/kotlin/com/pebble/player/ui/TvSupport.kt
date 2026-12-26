@@ -12,6 +12,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -28,6 +29,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -47,6 +49,59 @@ val LocalTvMode = staticCompositionLocalOf { false }
 
 /** Effective Low-RAM optimization state (auto-enabled on <= ~1.5 GB RAM or system low-RAM flag). */
 val LocalLowRam = staticCompositionLocalOf { false }
+
+/** Tracks the last focused video card so closing the TV player restores focus cleanly without opening the Sidebar. */
+class TvVideoFocusRegistry {
+    private val reqs = HashMap<String, FocusRequester>()
+    var lastKey: String? = null
+    var lastVideoId: Long = -1L
+
+    fun register(key: String, req: FocusRequester) {
+        reqs[key] = req
+    }
+
+    fun unregister(key: String) {
+        reqs.remove(key)
+    }
+
+    fun requestRestore(): Boolean {
+        val k = lastKey
+        if (k != null && reqs[k]?.let { runCatching { it.requestFocus() }.isSuccess } == true) return true
+        val vid = lastVideoId
+        if (vid >= 0L) {
+            val match = reqs.entries.firstOrNull { it.key.startsWith("$vid@") }
+            if (match != null && runCatching { match.value.requestFocus() }.isSuccess) return true
+        }
+        return false
+    }
+}
+
+val LocalTvVideoFocus = staticCompositionLocalOf<TvVideoFocusRegistry?> { null }
+
+/** Tracks the last focused FocusRequester inside a scrolled TV right pane so Left/Right preserves exact focus & scroll. */
+val LocalTvPaneTracker = staticCompositionLocalOf<((FocusRequester) -> Unit)?> { null }
+
+/**
+ * Single-pass BringIntoViewSpec with comfortable edge margin and optional scroll lock.
+ * Eliminates the competing double-scroll jitter caused by combining LaunchedEffect bringIntoView
+ * with Compose's default focus scroll behavior.
+ */
+class EdgeMarginBringIntoViewSpec(
+    private val marginPx: Float,
+    private val lockScroll: () -> Boolean = { false },
+) : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        if (lockScroll()) return 0f
+        val leading = offset - marginPx
+        val trailing = offset + size + marginPx
+        return when {
+            leading >= 0f && trailing <= containerSize -> 0f
+            size + marginPx * 2f > containerSize -> offset - marginPx * 0.25f
+            leading < 0f -> leading
+            else -> trailing - containerSize
+        }
+    }
+}
 
 /** True when the device is detected as an Android TV / Google TV / Leanback device. */
 fun isAndroidTv(context: Context): Boolean {

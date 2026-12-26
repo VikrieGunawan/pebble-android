@@ -21,6 +21,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +51,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -58,6 +61,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -72,6 +77,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -81,6 +87,7 @@ import com.pebble.player.data.Prefs
 import com.pebble.player.data.Prog
 import com.pebble.player.data.Store
 import com.pebble.player.data.Video
+import java.util.UUID
 
 private data class TvNavItem(val id: Int, val icon: String, val label: String)
 
@@ -122,16 +129,48 @@ fun TvShell(
     favGrid: LazyGridState,
     histGrid: LazyGridState,
     libGridFor: @Composable (String) -> LazyGridState,
+    isPlayerOpen: Boolean = false,
+    restoreFocusSeq: Int = 0,
 ) {
     val lowRam = LocalLowRam.current
     val tvP = rememberTvPalette()
+    val videoFocus = LocalTvVideoFocus.current
     var sidebarExpanded by remember { mutableStateOf(false) }
     var openSidebarSeq by remember { mutableIntStateOf(0) }
+    var restoringFromPlayer by remember { mutableStateOf(false) }
+    var ignoreBackAfterPlayer by remember { mutableStateOf(false) }
     val homeList = rememberLazyListState()
     val searchGrid = rememberLazyGridState()
     val curLibGrid = libGridFor(libFolder ?: "")
     val topFocusReq = remember { FocusRequester() }
     val emptyAnchorReq = remember { FocusRequester() }
+
+    // Returning from video playback: keep Sidebar closed, ignore any trailing Back press,
+    // and restore focus right back onto the exact video card that was played.
+    LaunchedEffect(restoreFocusSeq) {
+        if (restoreFocusSeq > 0) {
+            restoringFromPlayer = true
+            ignoreBackAfterPlayer = true
+            sidebarExpanded = false
+            repeat(6) {
+                withFrameNanos { }
+                val ok = videoFocus?.requestRestore() == true
+                if (ok) {
+                    delay(180)
+                    restoringFromPlayer = false
+                    delay(140)
+                    ignoreBackAfterPlayer = false
+                    return@LaunchedEffect
+                }
+                delay(18)
+            }
+            runCatching { topFocusReq.requestFocus() }
+            delay(180)
+            restoringFromPlayer = false
+            delay(140)
+            ignoreBackAfterPlayer = false
+        }
+    }
 
     val favsList = remember(visible, prefs.favs) { visible.filter { it.uri.toString() in prefs.favs } }
     val histList = remember(visible, prefs.progress) {
@@ -152,17 +191,19 @@ fun TvShell(
         else -> false
     }
 
-    // Back behavior: if sidebar is hidden, bring sidebar back first (except inside Library subfolder, go up one level).
-    BackHandler(!sidebarExpanded) {
+    // Back behavior: disabled while player is open or immediately closing so exiting video never pops Sidebar.
+    BackHandler(!isPlayerOpen && !ignoreBackAfterPlayer && !sidebarExpanded) {
         if (tab == 1 && !libFolder.isNullOrBlank()) {
+            runCatching { topFocusReq.requestFocus() }
             val segs = libFolder.split('/').filter { it.isNotBlank() }
             onOpenFolder(if (segs.size <= 1) null else segs.dropLast(1).joinToString("/") + "/")
         } else {
             openSidebarSeq++
         }
     }
-    BackHandler(sidebarExpanded && tab != 0) {
+    BackHandler(!isPlayerOpen && !ignoreBackAfterPlayer && sidebarExpanded && tab != 0) {
         if (tab == 1 && !libFolder.isNullOrBlank()) {
+            runCatching { topFocusReq.requestFocus() }
             val segs = libFolder.split('/').filter { it.isNotBlank() }
             onOpenFolder(if (segs.size <= 1) null else segs.dropLast(1).joinToString("/") + "/")
         } else {
@@ -314,6 +355,7 @@ fun TvShell(
             profile = prefs.profile,
             expanded = sidebarExpanded,
             openTrigger = openSidebarSeq,
+            suppressAutoExpand = isPlayerOpen || restoringFromPlayer,
             onExpandedChange = { sidebarExpanded = it },
             onSelectTab = onTab,
             onProfile = onProfile,
@@ -341,6 +383,7 @@ private fun TvSidebar(
     profile: com.pebble.player.data.Profile,
     expanded: Boolean,
     openTrigger: Int,
+    suppressAutoExpand: Boolean = false,
     onExpandedChange: (Boolean) -> Unit,
     onSelectTab: (Int) -> Unit,
     onProfile: () -> Unit,
@@ -410,13 +453,14 @@ private fun TvSidebar(
             }
             .onFocusChanged { st ->
                 val now = st.hasFocus || st.isFocused
+                if (now && suppressAutoExpand) return@onFocusChanged
                 isInside = now
                 if (!now) focusedIdx = -1
                 onExpandedChange(now)
             }
             .focusProperties {
                 onEnter = {
-                    if (!isInside && !redirecting) {
+                    if (!suppressAutoExpand && !isInside && !redirecting) {
                         redirecting = true
                         val idx = navItems.indexOfFirst { it.id == currentActiveTab }.coerceAtLeast(0)
                         focusedIdx = idx
@@ -579,10 +623,18 @@ private fun TvHomeScreen(
     val openMenu = LocalVideoMenu.current
     val openFolderMenu = LocalFolderMenu.current
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    var heroBtnsFocused by remember { mutableStateOf(false) }
+    val heroLockSpec = remember(density) {
+        EdgeMarginBringIntoViewSpec(
+            marginPx = with(density) { 18.dp.toPx() },
+            lockScroll = { heroBtnsFocused },
+        )
+    }
     val scrollToTop: () -> Unit = {
         scope.launch {
             if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) {
-                listState.animateScrollToItem(0, 0)
+                listState.scrollToItem(0, 0)
             }
         }
     }
@@ -677,6 +729,7 @@ private fun TvHomeScreen(
         }
 
         // Scrollable TV hero info + horizontal swimlanes.
+        CompositionLocalProvider(LocalBringIntoViewSpec provides heroLockSpec) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -756,6 +809,10 @@ private fun TvHomeScreen(
                     Spacer(Modifier.height(4.dp))
 
                     androidx.compose.foundation.layout.FlowRow(
+                        modifier = Modifier.onFocusChanged {
+                            heroBtnsFocused = it.hasFocus
+                            if (it.hasFocus) scrollToTop()
+                        },
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -766,14 +823,12 @@ private fun TvHomeScreen(
                             modifier = Modifier.focusRequester(topFocusReq),
                             height = 50.dp,
                             autoScroll = false,
-                            onFocused = scrollToTop,
                         ) { onPlay(hero, videos) }
                         TvActionPill(
                             text = t("Shuffle"),
                             icon = "shuffle",
                             height = 50.dp,
                             autoScroll = false,
-                            onFocused = scrollToTop,
                         ) {
                             val l = videos.shuffled()
                             onPlay(l.first(), l)
@@ -783,13 +838,11 @@ private fun TvHomeScreen(
                             icon = "sync",
                             height = 50.dp,
                             autoScroll = false,
-                            onFocused = scrollToTop,
                             onClick = onRefresh,
                         )
                         Box(
                             Modifier
                                 .size(50.dp)
-                                .onFocusChanged { if (it.isFocused || it.hasFocus) scrollToTop() }
                                 .tvFocusRing(CircleShape, focusedColor = tvP.focusBorder, focusedWidth = 2.5.dp)
                                 .clip(CircleShape)
                                 .background(tvP.chipBg)
@@ -869,6 +922,7 @@ private fun TvHomeScreen(
                 }
             }
         }
+        }
     }
 }
 
@@ -921,6 +975,7 @@ internal fun TvVideoCard(
     prog: Prog?,
     fav: Boolean,
     width: Dp? = null,
+    modifier: Modifier = Modifier,
     onFocus: () -> Unit = {},
     onClick: () -> Unit,
     onMenu: () -> Unit = {},
@@ -929,6 +984,20 @@ internal fun TvVideoCard(
     val lowRam = LocalLowRam.current
     val tvP = rememberTvPalette()
     val accent = MaterialTheme.colorScheme.primary
+    val scope = rememberCoroutineScope()
+    val registry = LocalTvVideoFocus.current
+    val cardReq = remember { FocusRequester() }
+    val regKey = remember(v.id) { "${v.id}@${UUID.randomUUID().toString().take(8)}" }
+    DisposableEffect(registry, regKey, cardReq) {
+        registry?.register(regKey, cardReq)
+        onDispose { registry?.unregister(regKey) }
+    }
+    var okJob by remember { mutableStateOf<Job?>(null) }
+    var okLongFired by remember { mutableStateOf(false) }
+    val curOnClick by rememberUpdatedState(onClick)
+    val curOnMenu by rememberUpdatedState(onMenu)
+    DisposableEffect(Unit) { onDispose { okJob?.cancel() } }
+
     var focused by remember { mutableStateOf(false) }
     val sc by animateFloatAsState(
         targetValue = if (focused && !lowRam) 1.045f else 1f,
@@ -938,23 +1007,78 @@ internal fun TvVideoCard(
     val progressFrac = if (prog != null && prog.dur > 0) (prog.pos.toFloat() / prog.dur).coerceIn(0f, 1f) else 0f
 
     Column(
-        modifier = (if (width != null) Modifier.width(width) else Modifier.fillMaxWidth())
+        modifier = modifier
+            .then(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth())
+            .focusRequester(cardReq)
             .graphicsLayer {
                 scaleX = sc
                 scaleY = sc
             }
             .onFocusChanged {
                 val now = it.isFocused || it.hasFocus
-                if (now && !focused) onFocus()
+                if (now && !focused) {
+                    registry?.lastKey = regKey
+                    registry?.lastVideoId = v.id
+                    onFocus()
+                }
+                if (!now) {
+                    okJob?.cancel()
+                    okJob = null
+                    okLongFired = false
+                }
                 focused = now
             }
             .onPreviewKeyEvent { ev ->
-                if (ev.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU) {
-                    onMenu()
-                    true
-                } else false
+                val native = ev.nativeKeyEvent
+                when (native.keyCode) {
+                    KeyEvent.KEYCODE_MENU -> if (native.action == KeyEvent.ACTION_DOWN && native.repeatCount == 0) {
+                        curOnMenu()
+                        true
+                    } else false
+                    KeyEvent.KEYCODE_DPAD_CENTER,
+                    KeyEvent.KEYCODE_ENTER -> when (native.action) {
+                        KeyEvent.ACTION_DOWN -> {
+                            if (native.repeatCount == 0) {
+                                okLongFired = false
+                                okJob?.cancel()
+                                okJob = scope.launch {
+                                    delay(500L)
+                                    okLongFired = true
+                                    curOnMenu()
+                                }
+                            } else if (native.isLongPress && !okLongFired) {
+                                okJob?.cancel()
+                                okJob = null
+                                okLongFired = true
+                                curOnMenu()
+                            }
+                            true
+                        }
+                        KeyEvent.ACTION_UP -> {
+                            val wasLong = okLongFired
+                            okJob?.cancel()
+                            okJob = null
+                            okLongFired = false
+                            if (!wasLong && !native.isCanceled) {
+                                registry?.lastKey = regKey
+                                registry?.lastVideoId = v.id
+                                curOnClick()
+                            }
+                            true
+                        }
+                        else -> true
+                    }
+                    else -> false
+                }
             }
-            .tvCombinedClickable(onClick = onClick, onLongClick = onMenu),
+            .tvCombinedClickable(
+                onClick = {
+                    registry?.lastKey = regKey
+                    registry?.lastVideoId = v.id
+                    onClick()
+                },
+                onLongClick = onMenu,
+            ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
@@ -1042,12 +1166,20 @@ internal fun TvVideoCard(
 internal fun TvFolderTile(
     name: String,
     count: Int,
+    modifier: Modifier = Modifier,
     onMenu: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val lowRam = LocalLowRam.current
     val tvP = rememberTvPalette()
     val accent = MaterialTheme.colorScheme.primary
+    val scope = rememberCoroutineScope()
+    var okJob by remember { mutableStateOf<Job?>(null) }
+    var okLongFired by remember { mutableStateOf(false) }
+    val curOnClick by rememberUpdatedState(onClick)
+    val curOnMenu by rememberUpdatedState(onMenu)
+    DisposableEffect(Unit) { onDispose { okJob?.cancel() } }
+
     var focused by remember { mutableStateOf(false) }
     val sc by animateFloatAsState(
         targetValue = if (focused && !lowRam) 1.045f else 1f,
@@ -1055,21 +1187,60 @@ internal fun TvFolderTile(
         label = "tvFoldScale",
     )
     Row(
-        Modifier
+        modifier
             .width(228.dp)
             .graphicsLayer {
                 scaleX = sc
                 scaleY = sc
             }
-            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .onFocusChanged {
+                val now = it.isFocused || it.hasFocus
+                if (!now) {
+                    okJob?.cancel()
+                    okJob = null
+                    okLongFired = false
+                }
+                focused = now
+            }
             .onPreviewKeyEvent { ev ->
-                if (onMenu != null &&
-                    ev.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
-                    ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_MENU
-                ) {
-                    onMenu()
-                    true
-                } else false
+                val native = ev.nativeKeyEvent
+                val menuCb = curOnMenu
+                when (native.keyCode) {
+                    KeyEvent.KEYCODE_MENU -> if (menuCb != null && native.action == KeyEvent.ACTION_DOWN && native.repeatCount == 0) {
+                        menuCb()
+                        true
+                    } else false
+                    KeyEvent.KEYCODE_DPAD_CENTER,
+                    KeyEvent.KEYCODE_ENTER -> if (menuCb != null) when (native.action) {
+                        KeyEvent.ACTION_DOWN -> {
+                            if (native.repeatCount == 0) {
+                                okLongFired = false
+                                okJob?.cancel()
+                                okJob = scope.launch {
+                                    delay(500L)
+                                    okLongFired = true
+                                    menuCb()
+                                }
+                            } else if (native.isLongPress && !okLongFired) {
+                                okJob?.cancel()
+                                okJob = null
+                                okLongFired = true
+                                menuCb()
+                            }
+                            true
+                        }
+                        KeyEvent.ACTION_UP -> {
+                            val wasLong = okLongFired
+                            okJob?.cancel()
+                            okJob = null
+                            okLongFired = false
+                            if (!wasLong && !native.isCanceled) curOnClick()
+                            true
+                        }
+                        else -> true
+                    } else false
+                    else -> false
+                }
             }
             .clip(RoundedCornerShape(20.dp))
             .background(if (focused) tvP.focusBg else tvP.card)
