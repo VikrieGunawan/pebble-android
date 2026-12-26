@@ -16,6 +16,9 @@ class PebbleApp : Application() {
     val store by lazy { Store(this) }
     val media by lazy { MediaRepo(this) }
 
+    @Volatile
+    var showingCrashScreen: Boolean = false
+
     val crashFile: File get() = File(filesDir, "last_crash.txt")
 
     override fun onCreate() {
@@ -29,12 +32,29 @@ class PebbleApp : Application() {
     private fun installCrashLogger() {
         val prev = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            var saved = ""
             runCatching {
                 val trace = android.util.Log.getStackTraceString(error)
-                val info = "Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})\n" +
+                saved = ("Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})\n" +
                     "Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}\n" +
-                    "Thread: ${thread.name}\n\n$trace"
-                crashFile.writeText(info.take(12_000))
+                    "Thread: ${thread.name}\n\n$trace").take(12_000)
+                crashFile.writeText(saved)
+            }
+            if (!showingCrashScreen && saved.isNotBlank()) {
+                val launched = runCatching {
+                    val i = android.content.Intent(this, MainActivity::class.java).apply {
+                        addFlags(
+                            android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+                                android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK,
+                        )
+                        putExtra(MainActivity.EXTRA_CRASH_REPORT, saved)
+                    }
+                    startActivity(i)
+                }.isSuccess
+                if (launched) {
+                    android.os.Process.killProcess(android.os.Process.myPid())
+                    kotlin.system.exitProcess(10)
+                }
             }
             prev?.uncaughtException(thread, error)
         }

@@ -31,6 +31,10 @@ private object Api31Config {
 }
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_CRASH_REPORT = "pebble_crash_report"
+    }
+
     private var openUri by mutableStateOf<Uri?>(null)
 
     // System "Bold text" (Android 12+) would add +300 to every weight; cap it without affecting older Android versions.
@@ -43,18 +47,20 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        openUri = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data
         val app = application as PebbleApp
-        val savedCrash = runCatching {
+        val fromIntent = intent?.getStringExtra(EXTRA_CRASH_REPORT)?.takeIf { it.isNotBlank() }
+        val savedCrash = fromIntent ?: runCatching {
             app.crashFile.takeIf { it.exists() }?.readText()?.takeIf { it.isNotBlank() }
         }.getOrNull()
+        app.showingCrashScreen = savedCrash != null
+        openUri = if (savedCrash == null) intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data else null
         setContent {
-            var crashReport by rememberCrashState(savedCrash)
-            val report = crashReport
+            val report = savedCrash
             if (report != null) {
                 CrashScreen(report) {
                     runCatching { app.crashFile.delete() }
-                    crashReport = null
+                    app.showingCrashScreen = false
+                    finishAndRemoveTask()
                 }
             } else {
                 PebbleRoot(app, openUri) { openUri = null }
