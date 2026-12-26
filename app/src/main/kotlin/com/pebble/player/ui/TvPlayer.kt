@@ -1672,8 +1672,9 @@ private fun TvPanelTile(
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            modifier = Modifier.basicMarquee(),
+            modifier = if (focused) Modifier.basicMarquee() else Modifier,
         )
     }
 }
@@ -1727,7 +1728,8 @@ private fun TvPanelOption(
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false,
-            modifier = Modifier.weight(1f).basicMarquee(),
+            overflow = TextOverflow.Ellipsis,
+            modifier = if (focused) Modifier.weight(1f).basicMarquee() else Modifier.weight(1f),
         )
         if (!trailing.isNullOrBlank()) {
             Text(

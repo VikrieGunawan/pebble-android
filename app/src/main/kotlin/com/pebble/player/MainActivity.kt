@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
             app.crashFile.takeIf { it.exists() }?.readText()?.takeIf { it.isNotBlank() }
         }.getOrNull()
         app.showingCrashScreen = savedCrash != null
-        openUri = if (savedCrash == null) intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data else null
+        openUri = if (savedCrash == null) extractVideoUri(intent) else null
         setContent {
             val report = savedCrash
             if (report != null) {
@@ -81,6 +81,20 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.action == Intent.ACTION_VIEW) openUri = intent.data
+        extractVideoUri(intent)?.let { openUri = it }
+    }
+
+    private fun extractVideoUri(intent: Intent?): Uri? {
+        if (intent == null) return null
+        return when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            else -> null
+        }
     }
 }

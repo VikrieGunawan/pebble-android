@@ -206,16 +206,24 @@ fun Modifier.tvFocusHalo(
 ): Modifier = composed {
     val lowRam = LocalLowRam.current
     val resolvedAccent = if (accent == Color.Unspecified) MaterialTheme.colorScheme.primary else accent
-    val strokeColor by animateColorAsState(
-        targetValue = if (focused) resolvedAccent else idleBorder,
-        animationSpec = tween(if (lowRam) 0 else 140),
-        label = "tvHaloStroke",
-    )
-    val glowAlpha by animateFloatAsState(
-        targetValue = if (focused) 0.42f else 0f,
-        animationSpec = tween(if (lowRam) 0 else 140),
-        label = "tvHaloGlow",
-    )
+    val strokeColor = if (lowRam) {
+        if (focused) resolvedAccent else idleBorder
+    } else {
+        animateColorAsState(
+            targetValue = if (focused) resolvedAccent else idleBorder,
+            animationSpec = tween(120),
+            label = "tvHaloStroke",
+        ).value
+    }
+    val glowAlpha = if (lowRam) {
+        if (focused) 0.36f else 0f
+    } else {
+        animateFloatAsState(
+            targetValue = if (focused) 0.40f else 0f,
+            animationSpec = tween(120),
+            label = "tvHaloGlow",
+        ).value
+    }
     this
         .drawWithContent {
             drawContent()

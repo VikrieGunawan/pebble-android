@@ -1306,13 +1306,13 @@ private fun TvColorPickerDialog(
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.basicMarquee(),
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     TvActionPill(t("Close"), "close", height = 42.dp, autoScroll = false, onClick = onDismiss)
                 }
 
+                val tileShape = remember { RoundedCornerShape(18.dp) }
                 CompositionLocalProvider(LocalBringIntoViewSpec provides gridSpec) {
                     Column(
                         modifier = Modifier
@@ -1330,58 +1330,19 @@ private fun TvColorPickerDialog(
                                 rowItems.forEach { entry ->
                                     val idx = entry.index
                                     val (name, argb) = entry.value
-                                    val sel = currentAccent == argb
-                                    var focused by remember { mutableStateOf(false) }
-                                    val swatch = Color(argb)
-                                    Column(
-                                        Modifier
+                                    TvColorSwatchTile(
+                                        name = name,
+                                        argb = argb,
+                                        selected = currentAccent == argb,
+                                        compact = compact,
+                                        tileHeight = tileHeight,
+                                        shape = tileShape,
+                                        tvP = tvP,
+                                        modifier = Modifier
                                             .weight(1f)
-                                            .height(tileHeight)
-                                            .focusRequester(reqs[idx])
-                                            .onFocusChanged { focused = it.isFocused || it.hasFocus }
-                                            .clip(RoundedCornerShape(18.dp))
-                                            .background(
-                                                if (focused) tvP.focusBg
-                                                else if (sel) swatch.copy(alpha = if (tvP.isLight) 0.14f else 0.22f)
-                                                else tvP.card,
-                                            )
-                                            .tvFocusHalo(
-                                                focused = focused,
-                                                shape = RoundedCornerShape(18.dp),
-                                                accent = if (focused) Color.White else swatch,
-                                                idleBorder = if (sel) swatch.copy(alpha = 0.85f) else tvP.cardBorder,
-                                                borderWidth = 2.5.dp,
-                                            )
-                                            .tvClickable { onPick(argb) }
-                                            .padding(horizontal = 8.dp, vertical = 8.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
-                                    ) {
-                                        Box(
-                                            Modifier
-                                                .size(if (compact) 34.dp else 38.dp)
-                                                .clip(CircleShape)
-                                                .background(swatch)
-                                                .border(
-                                                    width = if (focused || sel) 2.5.dp else 1.dp,
-                                                    color = if (focused || sel) Color.White else Color.White.copy(alpha = 0.4f),
-                                                    shape = CircleShape,
-                                                ),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            if (sel) Icon("check", name, Modifier.size(18.dp), tint = Color.White)
-                                        }
-                                        Text(
-                                            name,
-                                            color = if (focused) tvP.focusFg else tvP.text,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = if (sel || focused) FontWeight.Bold else FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            textAlign = TextAlign.Center,
-                                            modifier = Modifier.fillMaxWidth().basicMarquee(),
-                                        )
-                                    }
+                                            .focusRequester(reqs[idx]),
+                                        onClick = { onPick(argb) },
+                                    )
                                 }
                                 repeat(cols - rowItems.size) {
                                     Spacer(Modifier.weight(1f).height(tileHeight))
@@ -1392,5 +1353,71 @@ private fun TvColorPickerDialog(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TvColorSwatchTile(
+    name: String,
+    argb: Int,
+    selected: Boolean,
+    compact: Boolean,
+    tileHeight: androidx.compose.ui.unit.Dp,
+    shape: RoundedCornerShape,
+    tvP: TvPalette,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val swatch = remember(argb) { Color(argb) }
+    var focused by remember { mutableStateOf(false) }
+    val bgColor = when {
+        focused -> tvP.focusBg
+        selected -> swatch.copy(alpha = if (tvP.isLight) 0.14f else 0.22f)
+        else -> tvP.card
+    }
+    val borderColor = when {
+        focused -> Color.White
+        selected -> swatch.copy(alpha = 0.85f)
+        else -> tvP.cardBorder
+    }
+    val borderWidth = if (focused) 2.5.dp else if (selected) 1.5.dp else 1.dp
+
+    Column(
+        modifier
+            .height(tileHeight)
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .clip(shape)
+            .background(bgColor)
+            .border(borderWidth, borderColor, shape)
+            .tvClickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+    ) {
+        Box(
+            Modifier
+                .size(if (compact) 34.dp else 38.dp)
+                .clip(CircleShape)
+                .background(swatch)
+                .border(
+                    width = if (focused || selected) 2.5.dp else 1.dp,
+                    color = if (focused || selected) Color.White else Color.White.copy(alpha = 0.4f),
+                    shape = CircleShape,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) Icon("check", name, Modifier.size(18.dp), tint = Color.White)
+        }
+        Text(
+            name,
+            color = if (focused) tvP.focusFg else tvP.text,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = if (focused) Modifier.fillMaxWidth().basicMarquee() else Modifier.fillMaxWidth(),
+        )
     }
 }

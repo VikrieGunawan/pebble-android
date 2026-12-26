@@ -208,6 +208,10 @@ class MediaRepo(private val c: Context) {
                 }
             }
         } catch (_: Exception) { }
+        if (name == "Video") {
+            val seg = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')
+            if (!seg.isNullOrBlank()) name = seg
+        }
         return Video(uri.hashCode().toLong(), uri, name, "Opened", "", 0L, size, System.currentTimeMillis() / 1000)
     }
 }

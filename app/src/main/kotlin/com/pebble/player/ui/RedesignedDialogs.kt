@@ -167,26 +167,39 @@ private fun MaterialLanguageDialog(cur: String, onPick: (String) -> Unit, onDism
                             }
                         }
 
-                        Row(
-                            Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainer).border(1.dp, cs.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(16.dp)).padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon("search", null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
-                            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                                if (query.isEmpty()) Text(t("Search languages"), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
-                                BasicTextField(
-                                    value = query,
-                                    onValueChange = { query = it },
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurface, fontWeight = FontWeight.Medium),
-                                    cursorBrush = SolidColor(cs.primary),
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                            if (query.isNotEmpty()) {
-                                Box(Modifier.size(36.dp).clip(CircleShape).clickable { query = "" }, contentAlignment = Alignment.Center) {
-                                    Icon("close", t("Clear"), Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+                        val isTv = LocalTvMode.current
+                        if (isTv) {
+                            TvTextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                placeholder = t("Search languages"),
+                                leadingIcon = "search",
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+                                height = 52.dp,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            Row(
+                                Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainer).border(1.dp, cs.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(16.dp)).padding(horizontal = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon("search", null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+                                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                    if (query.isEmpty()) Text(t("Search languages"), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                                    BasicTextField(
+                                        value = query,
+                                        onValueChange = { query = it },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurface, fontWeight = FontWeight.Medium),
+                                        cursorBrush = SolidColor(cs.primary),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                if (query.isNotEmpty()) {
+                                    Box(Modifier.size(36.dp).clip(CircleShape).clickable { query = "" }, contentAlignment = Alignment.Center) {
+                                        Icon("close", t("Clear"), Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+                                    }
                                 }
                             }
                         }
