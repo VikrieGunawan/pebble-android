@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.view.KeyEvent
@@ -29,6 +30,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -63,6 +65,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -130,7 +133,7 @@ fun TvVideoMenuDialog(
     val shareFocus = remember { FocusRequester() }
     val rightScroll = rememberScrollState()
     val rightReqs = remember { List(12) { FocusRequester() } }
-    var lastRightIdx by remember { mutableIntStateOf(0) }
+    var lastRightIdx by remember { mutableIntStateOf(-1) }
     var lockRightScroll by remember { mutableStateOf(false) }
     var rightItemCount by remember { mutableIntStateOf(1) }
     val density = LocalDensity.current
@@ -147,7 +150,7 @@ fun TvVideoMenuDialog(
         }
     }
     fun focusRightPane() {
-        val targetIdx = if (rightScroll.value == 0) 0 else lastRightIdx.coerceIn(0, (rightItemCount - 1).coerceAtLeast(0))
+        val targetIdx = if (lastRightIdx < 0) 0 else lastRightIdx.coerceIn(0, (rightItemCount - 1).coerceAtLeast(0))
         if (rightScroll.value > 0) lockRightScroll = true
         runCatching { rightReqs[targetIdx].requestFocus() }
     }
@@ -239,23 +242,24 @@ fun TvVideoMenuDialog(
     }
 
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(
+        BoxWithConstraints(
             Modifier
                 .fillMaxSize()
+                .tvDialogOkGuard()
                 .background(Color.Black.copy(alpha = if (tvP.isLight) 0.45f else 0.74f))
-                .padding(horizontal = 40.dp, vertical = 22.dp),
+                .padding(horizontal = 36.dp, vertical = 18.dp),
             contentAlignment = Alignment.Center,
         ) {
             Row(
                 Modifier
                     .widthIn(max = 920.dp)
                     .fillMaxWidth()
-                    .heightIn(max = 560.dp)
+                    .heightIn(max = maxHeight)
                     .clip(RoundedCornerShape(30.dp))
                     .background(tvP.panel)
                     .border(1.dp, tvP.cardBorder, RoundedCornerShape(30.dp))
-                    .padding(24.dp),
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    .padding(22.dp),
+                horizontalArrangement = Arrangement.spacedBy(22.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Left hero preview + 3 quick action pills.
@@ -626,22 +630,25 @@ fun TvFolderMenuDialog(
     }
 
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(
+        BoxWithConstraints(
             Modifier
                 .fillMaxSize()
+                .tvDialogOkGuard()
                 .background(Color.Black.copy(alpha = if (tvP.isLight) 0.45f else 0.74f))
-                .padding(40.dp),
+                .padding(horizontal = 36.dp, vertical = 18.dp),
             contentAlignment = Alignment.Center,
         ) {
             Column(
                 Modifier
                     .widthIn(max = 580.dp)
                     .fillMaxWidth()
+                    .heightIn(max = maxHeight)
+                    .verticalScroll(rememberScrollState())
                     .clip(RoundedCornerShape(30.dp))
                     .background(tvP.panel)
                     .border(1.dp, tvP.cardBorder, RoundedCornerShape(30.dp))
-                    .padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -745,29 +752,31 @@ fun TvVideoDetailsDialog(v: Video, prefs: Prefs, onClose: () -> Unit) {
         }
     }
     fun focusInfoRight() {
-        val target = if (infoScroll.value == 0) firstInfoReq else (lastInfoReq ?: firstInfoReq)
+        val target = lastInfoReq ?: firstInfoReq
         if (infoScroll.value > 0) lockInfoScroll = true
-        runCatching { target.requestFocus() }
+        if (runCatching { target.requestFocus() }.isFailure) {
+            runCatching { firstInfoReq.requestFocus() }
+        }
     }
 
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(
+        BoxWithConstraints(
             Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = if (tvP.isLight) 0.45f else 0.78f))
-                .padding(horizontal = 36.dp, vertical = 22.dp),
+                .padding(horizontal = 36.dp, vertical = 18.dp),
             contentAlignment = Alignment.Center,
         ) {
             Row(
                 Modifier
                     .widthIn(max = 940.dp)
                     .fillMaxWidth()
-                    .heightIn(max = 580.dp)
+                    .heightIn(max = maxHeight)
                     .clip(RoundedCornerShape(30.dp))
                     .background(tvP.panel)
                     .border(1.dp, tvP.cardBorder, RoundedCornerShape(30.dp))
-                    .padding(24.dp),
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    .padding(22.dp),
+                horizontalArrangement = Arrangement.spacedBy(22.dp),
             ) {
                 // Left column: artwork, title, and 3 focusable preview stat cards.
                 Column(
@@ -958,22 +967,22 @@ fun TvFolderDetailsDialog(name: String, path: String, vids: List<Video>, onClose
     val subs = vids.map { it.path }.distinct().count { it != path }
 
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(
+        BoxWithConstraints(
             Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = if (tvP.isLight) 0.45f else 0.78f))
-                .padding(40.dp),
+                .padding(horizontal = 36.dp, vertical = 18.dp),
             contentAlignment = Alignment.Center,
         ) {
             Column(
                 Modifier
                     .widthIn(max = 640.dp)
                     .fillMaxWidth()
-                    .heightIn(max = 560.dp)
+                    .heightIn(max = maxHeight)
                     .clip(RoundedCornerShape(30.dp))
                     .background(tvP.panel)
                     .border(1.dp, tvP.cardBorder, RoundedCornerShape(30.dp))
-                    .padding(24.dp),
+                    .padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
@@ -1253,6 +1262,28 @@ private fun TvGlassChip(text: String) {
             .background(Color.Black.copy(alpha = 0.62f))
             .padding(horizontal = 9.dp, vertical = 3.dp),
     )
+}
+
+private fun Modifier.tvDialogOkGuard(): Modifier = composed {
+    val openedAt = remember { SystemClock.uptimeMillis() }
+    var armed by remember { mutableStateOf(false) }
+    this.onPreviewKeyEvent { ev ->
+        val native = ev.nativeKeyEvent
+        val isOk = native.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            native.keyCode == KeyEvent.KEYCODE_ENTER ||
+            native.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+        if (!isOk || armed) return@onPreviewKeyEvent false
+        if (native.action == KeyEvent.ACTION_DOWN &&
+            native.repeatCount == 0 &&
+            (SystemClock.uptimeMillis() - openedAt) >= 260L
+        ) {
+            armed = true
+            false
+        } else {
+            // Swallow any trailing repeat ACTION_DOWN or ACTION_UP from the long-press that opened this dialog.
+            true
+        }
+    }
 }
 
 private fun tvSaveCover(ctx: Context, src: Uri, out: File): Boolean = try {

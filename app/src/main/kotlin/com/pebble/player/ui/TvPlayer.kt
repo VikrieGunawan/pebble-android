@@ -13,11 +13,14 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -42,6 +45,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -905,37 +909,64 @@ internal fun TvPlayerPanel(
         else -> Triple("timer", t("Sleep timer"), if (sleepEnd > 0L) t("Pausing in {0} min", sleepMinsLeft) else t("Off"))
     }
 
-    Column(
-        Modifier
-            .fillMaxWidth(if (shown == "queue") 0.92f else 0.80f)
-            .widthIn(max = if (shown == "queue") 920.dp else 560.dp)
-            .heightIn(max = 600.dp)
-            .clip(RoundedCornerShape(30.dp))
-            .background(panelBg)
-            .border(1.5.dp, accent.copy(alpha = 0.42f), RoundedCornerShape(30.dp))
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+    val density = LocalDensity.current
+    val panelSpec = remember(density) {
+        EdgeMarginBringIntoViewSpec(marginPx = with(density) { 18.dp.toPx() })
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 32.dp, vertical = 18.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(
-                Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(15.dp))
-                    .background(accent),
-                contentAlignment = Alignment.Center,
-            ) { Icon(pIcon, null, Modifier.size(24.dp), tint = Color.White) }
-            Column(Modifier.weight(1f)) {
-                Text(pTitle, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(pSub, color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val compact = maxHeight < 480.dp
+        Column(
+            Modifier
+                .fillMaxWidth(if (shown == "queue") 0.96f else 0.86f)
+                .widthIn(max = if (shown == "queue") 920.dp else 580.dp)
+                .heightIn(max = maxHeight)
+                .clip(RoundedCornerShape(28.dp))
+                .background(panelBg)
+                .border(1.5.dp, accent.copy(alpha = 0.42f), RoundedCornerShape(28.dp))
+                .padding(horizontal = 22.dp, vertical = if (compact) 16.dp else 20.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Box(
+                    Modifier
+                        .size(if (compact) 40.dp else 44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(accent),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(pIcon, null, Modifier.size(22.dp), tint = Color.White) }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        pTitle,
+                        color = Color.White,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.basicMarquee(),
+                    )
+                    Text(
+                        pSub,
+                        color = Color.White.copy(alpha = 0.72f),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.basicMarquee(),
+                    )
+                }
+                TvToolPill(
+                    icon = "close",
+                    label = t("Close"),
+                    active = false,
+                    modifier = Modifier.focusRequester(closeFocus),
+                    onClick = onClose,
+                )
             }
-            TvToolPill(
-                icon = "close",
-                label = t("Close"),
-                active = false,
-                modifier = Modifier.focusRequester(closeFocus),
-                onClick = onClose,
-            )
-        }
 
         if (shown == "queue") {
             val idx = queue.indexOfFirst { it.id == video.id }
@@ -966,6 +997,7 @@ internal fun TvPlayerPanel(
                         )
                     }
                 }
+                CompositionLocalProvider(LocalBringIntoViewSpec provides panelSpec) {
                 LazyColumn(
                     Modifier.weight(0.57f),
                     verticalArrangement = Arrangement.spacedBy(9.dp),
@@ -1040,8 +1072,10 @@ internal fun TvPlayerPanel(
                         }
                     }
                 }
+                }
             }
         } else {
+            CompositionLocalProvider(LocalBringIntoViewSpec provides panelSpec) {
             Column(
                 Modifier
                     .weight(1f, fill = false)
@@ -1329,6 +1363,8 @@ internal fun TvPlayerPanel(
                     }
                 }
             }
+            }
+        }
         }
     }
 }
@@ -1355,10 +1391,6 @@ private fun TvQueueHeroCard(
         Modifier
             .fillMaxWidth()
             .aspectRatio(16f / 9f)
-            .graphicsLayer {
-                scaleX = sc
-                scaleY = sc
-            }
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clip(RoundedCornerShape(24.dp))
             .background(Color(0xFF1D192B))
@@ -1459,8 +1491,6 @@ private fun TvQueueRow(
             .fillMaxWidth()
             .graphicsLayer {
                 alpha = if (dim && !focused) 0.62f else 1f
-                scaleX = sc
-                scaleY = sc
             }
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clip(RoundedCornerShape(18.dp))
@@ -1618,8 +1648,8 @@ private fun TvPanelTile(
 
     Row(
         modifier
+            .height(48.dp)
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
-            .tvAutoScroll(focused, extraPadDp = 18)
             .clip(RoundedCornerShape(16.dp))
             .background(bg)
             .tvFocusHalo(
@@ -1630,7 +1660,7 @@ private fun TvPanelTile(
                 borderWidth = 2.dp,
             )
             .tvClickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
@@ -1642,8 +1672,8 @@ private fun TvPanelTile(
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false,
-            overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
+            modifier = Modifier.basicMarquee(),
         )
     }
 }
@@ -1673,8 +1703,8 @@ private fun TvPanelOption(
     Row(
         modifier
             .fillMaxWidth()
+            .heightIn(min = 50.dp)
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
-            .tvAutoScroll(focused, extraPadDp = 18)
             .clip(RoundedCornerShape(16.dp))
             .background(bg)
             .tvFocusHalo(
@@ -1685,7 +1715,7 @@ private fun TvPanelOption(
                 borderWidth = 2.dp,
             )
             .tvClickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -1695,9 +1725,9 @@ private fun TvPanelOption(
             color = Color.White,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Bold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.weight(1f).basicMarquee(),
         )
         if (!trailing.isNullOrBlank()) {
             Text(
@@ -1706,6 +1736,7 @@ private fun TvPanelOption(
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
+                softWrap = false,
             )
         } else if (selected) {
             Icon("check", null, Modifier.size(18.dp), tint = if (focused) Color.White else accent)

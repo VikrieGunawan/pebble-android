@@ -15,6 +15,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -390,43 +391,50 @@ fun TvLibraryScreen(
             if (kids.isEmpty() && direct.isEmpty()) {
                 TvEmptyState("video_library", t("No videos here"), t("Check Settings → Library for hidden folders."))
             } else {
-                LazyVerticalGrid(
-                    state = gridFor(folder ?: ""),
-                    columns = GridCells.Adaptive(tvCardMinWidth(prefs)),
-                    contentPadding = PaddingValues(horizontal = 36.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(22.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    if (kids.isNotEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            ) {
-                                items(kids.size, key = { kids[it].first }) { idx ->
-                                    val (path, count) = kids[idx]
-                                    TvFolderTile(
-                                        name = path.trimEnd('/').substringAfterLast('/'),
-                                        count = count,
-                                        modifier = if (idx == 0) Modifier.focusRequester(firstContentReq) else Modifier,
-                                        onMenu = { openFolderMenu(path) },
-                                        onClick = { openFolderSafely(path) },
-                                    )
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    val minW = tvCardMinWidth(prefs)
+                    val availW = (maxWidth - 72.dp).coerceAtLeast(minW)
+                    val cols = ((availW + 20.dp) / (minW + 20.dp)).toInt().coerceAtLeast(1)
+                    LazyVerticalGrid(
+                        state = gridFor(folder ?: ""),
+                        columns = GridCells.Adaptive(minW),
+                        contentPadding = PaddingValues(horizontal = 36.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(22.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        if (kids.isNotEmpty()) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                ) {
+                                    items(kids.size, key = { kids[it].first }) { idx ->
+                                        val (path, count) = kids[idx]
+                                        TvFolderTile(
+                                            name = path.trimEnd('/').substringAfterLast('/'),
+                                            count = count,
+                                            modifier = (if (idx == 0) Modifier.focusRequester(firstContentReq) else Modifier)
+                                                .focusProperties { up = topFocusReq },
+                                            onMenu = { openFolderMenu(path) },
+                                            onClick = { openFolderSafely(path) },
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
-                    items(direct.size, key = { direct[it].id }) { idx ->
-                        val v = direct[idx]
-                        TvVideoCard(
-                            v = v,
-                            prog = prefs.progress[v.uri.toString()],
-                            fav = v.uri.toString() in prefs.favs,
-                            modifier = if (kids.isEmpty() && idx == 0) Modifier.focusRequester(firstContentReq) else Modifier,
-                            onClick = { onPlay(v, direct) },
-                            onMenu = { openMenu(v) },
-                        )
+                        items(direct.size, key = { direct[it].id }) { idx ->
+                            val v = direct[idx]
+                            TvVideoCard(
+                                v = v,
+                                prog = prefs.progress[v.uri.toString()],
+                                fav = v.uri.toString() in prefs.favs,
+                                modifier = (if (kids.isEmpty() && idx == 0) Modifier.focusRequester(firstContentReq) else Modifier)
+                                    .then(if (kids.isEmpty() && idx < cols) Modifier.focusProperties { up = topFocusReq } else Modifier),
+                                onClick = { onPlay(v, direct) },
+                                onMenu = { openMenu(v) },
+                            )
+                        }
                     }
                 }
             }
@@ -665,16 +673,12 @@ fun TvSettingsScreen(
                             true
                         }
                         KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                            // If right detail pane hasn't scrolled, focus its top item; otherwise restore the exact
-                            // remembered item with scroll locked so bouncing Left <-> Right never jumps up or down.
-                            if (detailScroll.value == 0) {
+                            // Always restore the exact last-focused item in this category (even if scroll == 0);
+                            // falls back to item #0 if the user hasn't visited the right pane yet.
+                            val target = lastDetailReq ?: firstDetailReq
+                            if (detailScroll.value > 0) lockDetailScroll = true
+                            if (runCatching { target.requestFocus() }.isFailure) {
                                 runCatching { firstDetailReq.requestFocus() }
-                            } else {
-                                lockDetailScroll = true
-                                val target = lastDetailReq ?: firstDetailReq
-                                if (runCatching { target.requestFocus() }.isFailure) {
-                                    runCatching { firstDetailReq.requestFocus() }
-                                }
                             }
                             true
                         }

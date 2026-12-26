@@ -1,6 +1,7 @@
 package com.pebble.player.ui
 
 import android.view.KeyEvent
+import android.view.ViewConfiguration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
@@ -634,7 +635,7 @@ private fun TvHomeScreen(
     val scrollToTop: () -> Unit = {
         scope.launch {
             if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) {
-                listState.scrollToItem(0, 0)
+                listState.animateScrollToItem(0, 0)
             }
         }
     }
@@ -992,8 +993,11 @@ internal fun TvVideoCard(
         registry?.register(regKey, cardReq)
         onDispose { registry?.unregister(regKey) }
     }
+    val longPressMs = remember { ViewConfiguration.getLongPressTimeout().toLong().coerceIn(320L, 420L) }
     var okJob by remember { mutableStateOf<Job?>(null) }
     var okLongFired by remember { mutableStateOf(false) }
+    var okPressedDown by remember { mutableStateOf(false) }
+    var okDownAt by remember { mutableStateOf(0L) }
     val curOnClick by rememberUpdatedState(onClick)
     val curOnMenu by rememberUpdatedState(onMenu)
     DisposableEffect(Unit) { onDispose { okJob?.cancel() } }
@@ -1025,6 +1029,8 @@ internal fun TvVideoCard(
                     okJob?.cancel()
                     okJob = null
                     okLongFired = false
+                    okPressedDown = false
+                    okDownAt = 0L
                 }
                 focused = now
             }
@@ -1036,17 +1042,22 @@ internal fun TvVideoCard(
                         true
                     } else false
                     KeyEvent.KEYCODE_DPAD_CENTER,
-                    KeyEvent.KEYCODE_ENTER -> when (native.action) {
+                    KeyEvent.KEYCODE_ENTER,
+                    KeyEvent.KEYCODE_NUMPAD_ENTER -> when (native.action) {
                         KeyEvent.ACTION_DOWN -> {
                             if (native.repeatCount == 0) {
                                 okLongFired = false
+                                okPressedDown = true
+                                okDownAt = native.eventTime
                                 okJob?.cancel()
                                 okJob = scope.launch {
-                                    delay(500L)
-                                    okLongFired = true
-                                    curOnMenu()
+                                    delay(longPressMs)
+                                    if (!okLongFired) {
+                                        okLongFired = true
+                                        curOnMenu()
+                                    }
                                 }
-                            } else if (native.isLongPress && !okLongFired) {
+                            } else if (!okLongFired && (native.isLongPress || (okDownAt > 0L && native.eventTime - okDownAt >= longPressMs))) {
                                 okJob?.cancel()
                                 okJob = null
                                 okLongFired = true
@@ -1055,14 +1066,25 @@ internal fun TvVideoCard(
                             true
                         }
                         KeyEvent.ACTION_UP -> {
+                            val hadDown = okPressedDown
+                            val heldMs = if (okDownAt > 0L) native.eventTime - okDownAt else 0L
                             val wasLong = okLongFired
+                            val timedOutLong = hadDown && heldMs >= longPressMs
                             okJob?.cancel()
                             okJob = null
                             okLongFired = false
-                            if (!wasLong && !native.isCanceled) {
-                                registry?.lastKey = regKey
-                                registry?.lastVideoId = v.id
-                                curOnClick()
+                            okPressedDown = false
+                            okDownAt = 0L
+                            if (!native.isCanceled) {
+                                when {
+                                    wasLong -> Unit
+                                    timedOutLong -> curOnMenu()
+                                    hadDown -> {
+                                        registry?.lastKey = regKey
+                                        registry?.lastVideoId = v.id
+                                        curOnClick()
+                                    }
+                                }
                             }
                             true
                         }
@@ -1174,8 +1196,11 @@ internal fun TvFolderTile(
     val tvP = rememberTvPalette()
     val accent = MaterialTheme.colorScheme.primary
     val scope = rememberCoroutineScope()
+    val longPressMs = remember { ViewConfiguration.getLongPressTimeout().toLong().coerceIn(320L, 420L) }
     var okJob by remember { mutableStateOf<Job?>(null) }
     var okLongFired by remember { mutableStateOf(false) }
+    var okPressedDown by remember { mutableStateOf(false) }
+    var okDownAt by remember { mutableStateOf(0L) }
     val curOnClick by rememberUpdatedState(onClick)
     val curOnMenu by rememberUpdatedState(onMenu)
     DisposableEffect(Unit) { onDispose { okJob?.cancel() } }
@@ -1199,6 +1224,8 @@ internal fun TvFolderTile(
                     okJob?.cancel()
                     okJob = null
                     okLongFired = false
+                    okPressedDown = false
+                    okDownAt = 0L
                 }
                 focused = now
             }
@@ -1211,17 +1238,22 @@ internal fun TvFolderTile(
                         true
                     } else false
                     KeyEvent.KEYCODE_DPAD_CENTER,
-                    KeyEvent.KEYCODE_ENTER -> if (menuCb != null) when (native.action) {
+                    KeyEvent.KEYCODE_ENTER,
+                    KeyEvent.KEYCODE_NUMPAD_ENTER -> if (menuCb != null) when (native.action) {
                         KeyEvent.ACTION_DOWN -> {
                             if (native.repeatCount == 0) {
                                 okLongFired = false
+                                okPressedDown = true
+                                okDownAt = native.eventTime
                                 okJob?.cancel()
                                 okJob = scope.launch {
-                                    delay(500L)
-                                    okLongFired = true
-                                    menuCb()
+                                    delay(longPressMs)
+                                    if (!okLongFired) {
+                                        okLongFired = true
+                                        menuCb()
+                                    }
                                 }
-                            } else if (native.isLongPress && !okLongFired) {
+                            } else if (!okLongFired && (native.isLongPress || (okDownAt > 0L && native.eventTime - okDownAt >= longPressMs))) {
                                 okJob?.cancel()
                                 okJob = null
                                 okLongFired = true
@@ -1230,11 +1262,22 @@ internal fun TvFolderTile(
                             true
                         }
                         KeyEvent.ACTION_UP -> {
+                            val hadDown = okPressedDown
+                            val heldMs = if (okDownAt > 0L) native.eventTime - okDownAt else 0L
                             val wasLong = okLongFired
+                            val timedOutLong = hadDown && heldMs >= longPressMs
                             okJob?.cancel()
                             okJob = null
                             okLongFired = false
-                            if (!wasLong && !native.isCanceled) curOnClick()
+                            okPressedDown = false
+                            okDownAt = 0L
+                            if (!native.isCanceled) {
+                                when {
+                                    wasLong -> Unit
+                                    timedOutLong -> menuCb()
+                                    hadDown -> curOnClick()
+                                }
+                            }
                             true
                         }
                         else -> true

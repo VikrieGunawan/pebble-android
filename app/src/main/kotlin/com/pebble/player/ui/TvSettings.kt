@@ -17,12 +17,14 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -1227,9 +1229,9 @@ private fun TvAboutSection(
 
 /**
  * Centered solid-background TV accent color picker dialog.
- * Keeps D-pad focus trapped cleanly inside and closes on a single Back press.
+ * Uses a locked uniform grid so tiles never shift or resize on focus, marquee text for long names,
+ * center-pivot scrolling, and viewport-safe height clamping for all TV resolutions.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TvColorPickerDialog(
     currentAccent: Int,
@@ -1238,10 +1240,14 @@ private fun TvColorPickerDialog(
 ) {
     val tvP = rememberTvPalette()
     val accent = MaterialTheme.colorScheme.primary
-    val lowRam = LocalLowRam.current
     val activeIdx = ACCENTS.indexOfFirst { it.second == currentAccent }.coerceAtLeast(0)
     val reqs = remember { List(ACCENTS.size) { FocusRequester() } }
     val curName = ACCENTS.firstOrNull { it.second == currentAccent }?.first ?: t("Custom")
+    val gridScroll = rememberScrollState()
+    val density = LocalDensity.current
+    val gridSpec = remember(density) {
+        EdgeMarginBringIntoViewSpec(marginPx = with(density) { 20.dp.toPx() })
+    }
 
     LaunchedEffect(Unit) {
         delay(60)
@@ -1252,98 +1258,136 @@ private fun TvColorPickerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Column(
+        BoxWithConstraints(
             Modifier
-                .fillMaxWidth(0.86f)
-                .widthIn(max = 660.dp)
-                .heightIn(max = 560.dp)
-                .clip(RoundedCornerShape(30.dp))
-                .background(tvP.panel)
-                .border(1.5.dp, accent.copy(alpha = 0.40f), RoundedCornerShape(30.dp))
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = if (tvP.isLight) 0.45f else 0.72f))
+                .padding(horizontal = 36.dp, vertical = 18.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Box(
-                    Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(15.dp))
-                        .background(accent),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon("palette", null, Modifier.size(24.dp), tint = tvP.focusFg)
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(t("Colors"), color = tvP.text, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text(curName, color = accent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                }
-                TvActionPill(t("Close"), "close", height = 42.dp, autoScroll = false, onClick = onDismiss)
-            }
+            val cols = if (maxWidth < 600.dp) 4 else 5
+            val compact = maxHeight < 480.dp
+            val tileHeight = if (compact) 78.dp else 88.dp
+            val rows = remember(cols) { ACCENTS.withIndex().chunked(cols) }
 
-            FlowRow(
-                modifier = Modifier
+            Column(
+                Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .widthIn(max = 760.dp)
+                    .heightIn(max = maxHeight)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(tvP.panel)
+                    .border(1.5.dp, accent.copy(alpha = 0.40f), RoundedCornerShape(28.dp))
+                    .padding(horizontal = 22.dp, vertical = if (compact) 16.dp else 20.dp),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 14.dp),
             ) {
-                ACCENTS.forEachIndexed { idx, (name, argb) ->
-                    val sel = currentAccent == argb
-                    var focused by remember { mutableStateOf(false) }
-                    val swatch = Color(argb)
-                    val sc by animateFloatAsState(
-                        targetValue = if (focused && !lowRam) 1.05f else 1f,
-                        animationSpec = tween(if (lowRam) 0 else 120),
-                        label = "tvColScale",
-                    )
-                    Column(
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Box(
                         Modifier
-                            .widthIn(min = 104.dp)
-                            .graphicsLayer {
-                                scaleX = sc
-                                scaleY = sc
-                            }
-                            .focusRequester(reqs[idx])
-                            .onFocusChanged { focused = it.isFocused || it.hasFocus }
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(if (focused) tvP.focusBg else if (sel) swatch.copy(alpha = if (tvP.isLight) 0.14f else 0.22f) else tvP.card)
-                            .tvFocusHalo(
-                                focused = focused,
-                                shape = RoundedCornerShape(20.dp),
-                                accent = if (focused) Color.White else swatch,
-                                idleBorder = if (sel) swatch.copy(alpha = 0.85f) else tvP.cardBorder,
-                                borderWidth = 2.5.dp,
-                            )
-                            .tvClickable { onPick(argb) }
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                            .size(if (compact) 40.dp else 44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(accent),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Box(
-                            Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(swatch)
-                                .border(
-                                    width = if (focused || sel) 2.5.dp else 1.dp,
-                                    color = if (focused || sel) Color.White else Color.White.copy(alpha = 0.4f),
-                                    shape = CircleShape,
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (sel) Icon("check", name, Modifier.size(20.dp), tint = Color.White)
-                        }
+                        Icon("palette", null, Modifier.size(22.dp), tint = tvP.focusFg)
+                    }
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            name,
-                            color = if (focused) tvP.focusFg else tvP.text,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (sel || focused) FontWeight.Bold else FontWeight.SemiBold,
+                            t("Colors"),
+                            color = tvP.text,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
                         )
+                        Text(
+                            curName,
+                            color = accent,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.basicMarquee(),
+                        )
+                    }
+                    TvActionPill(t("Close"), "close", height = 42.dp, autoScroll = false, onClick = onDismiss)
+                }
+
+                CompositionLocalProvider(LocalBringIntoViewSpec provides gridSpec) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .verticalScroll(gridScroll)
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        rows.forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                rowItems.forEach { entry ->
+                                    val idx = entry.index
+                                    val (name, argb) = entry.value
+                                    val sel = currentAccent == argb
+                                    var focused by remember { mutableStateOf(false) }
+                                    val swatch = Color(argb)
+                                    Column(
+                                        Modifier
+                                            .weight(1f)
+                                            .height(tileHeight)
+                                            .focusRequester(reqs[idx])
+                                            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .background(
+                                                if (focused) tvP.focusBg
+                                                else if (sel) swatch.copy(alpha = if (tvP.isLight) 0.14f else 0.22f)
+                                                else tvP.card,
+                                            )
+                                            .tvFocusHalo(
+                                                focused = focused,
+                                                shape = RoundedCornerShape(18.dp),
+                                                accent = if (focused) Color.White else swatch,
+                                                idleBorder = if (sel) swatch.copy(alpha = 0.85f) else tvP.cardBorder,
+                                                borderWidth = 2.5.dp,
+                                            )
+                                            .tvClickable { onPick(argb) }
+                                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+                                    ) {
+                                        Box(
+                                            Modifier
+                                                .size(if (compact) 34.dp else 38.dp)
+                                                .clip(CircleShape)
+                                                .background(swatch)
+                                                .border(
+                                                    width = if (focused || sel) 2.5.dp else 1.dp,
+                                                    color = if (focused || sel) Color.White else Color.White.copy(alpha = 0.4f),
+                                                    shape = CircleShape,
+                                                ),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (sel) Icon("check", name, Modifier.size(18.dp), tint = Color.White)
+                                        }
+                                        Text(
+                                            name,
+                                            color = if (focused) tvP.focusFg else tvP.text,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (sel || focused) FontWeight.Bold else FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.fillMaxWidth().basicMarquee(),
+                                        )
+                                    }
+                                }
+                                repeat(cols - rowItems.size) {
+                                    Spacer(Modifier.weight(1f).height(tileHeight))
+                                }
+                            }
+                        }
                     }
                 }
             }

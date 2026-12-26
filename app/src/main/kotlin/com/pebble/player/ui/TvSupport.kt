@@ -82,16 +82,24 @@ val LocalTvVideoFocus = staticCompositionLocalOf<TvVideoFocusRegistry?> { null }
 val LocalTvPaneTracker = staticCompositionLocalOf<((FocusRequester) -> Unit)?> { null }
 
 /**
- * Single-pass BringIntoViewSpec with comfortable edge margin and optional scroll lock.
- * Eliminates the competing double-scroll jitter caused by combining LaunchedEffect bringIntoView
- * with Compose's default focus scroll behavior.
+ * Single-pass BringIntoViewSpec with Leanback-style center-pivot scrolling and optional scroll lock.
+ * Keeps the focused item near the vertical center (clamped automatically at 0 and maxScroll) while
+ * eliminating competing double-scroll jitter.
  */
 class EdgeMarginBringIntoViewSpec(
-    private val marginPx: Float,
+    private val marginPx: Float = 0f,
     private val lockScroll: () -> Boolean = { false },
+    private val centerPivot: Boolean = true,
 ) : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
         if (lockScroll()) return 0f
+        if (containerSize <= 0f) return 0f
+        if (centerPivot) {
+            if (size >= containerSize) return offset - marginPx * 0.25f
+            // Default Android TV / Leanback pivot: pull the focused item toward the vertical center.
+            // Compose's scroll container clamps automatically at [0, maxScroll].
+            return (offset + size * 0.5f) - (containerSize * 0.5f)
+        }
         val leading = offset - marginPx
         val trailing = offset + size + marginPx
         return when {
